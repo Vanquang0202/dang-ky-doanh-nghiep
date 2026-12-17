@@ -1,0 +1,43 @@
+# Kế hoạch kiểm thử và tiêu chí nghiệm thu
+
+T01 dùng để review thiết kế. Kết quả khởi tạo của T02 nằm trong [evidence ngày 17/12](evidence/2026-12-17/README.md). Các ca tích hợp dùng PostgreSQL thật qua Compose hoặc Testcontainers, SeaweedFS local và hai phiên trình duyệt độc lập khi cần kiểm tra phân quyền.
+
+Chuẩn bị hai tài khoản người dân A, B và hai cán bộ X, Y. Chỉ X có thêm quyền quản lý mẫu. Mỗi ca bắt đầu từ bộ dữ liệu giả ban đầu trong DB test riêng. Ví dụ, để kiểm tra quyền tải file, A nộp P04 rồi B dùng chính fileId của A để gọi API.
+
+|ID và giai đoạn|Thao tác|Kết quả phải quan sát|
+|---|---|---|
+|T01 · Thiết kế|Rà từng P01–P05 từ nguồn tới ca kiểm thử, đối chiếu mỗi cạnh với API và history|Đủ 8 tài liệu, 5 nguồn theo thủ tục, 8 trạng thái, mọi điểm chưa xác minh được đánh dấu, không có mã chức năng.|
+|T02 · Nền tảng|Build bốn app, khởi động DB trống, chạy Flyway hai lần, restart stack, mô phỏng migration lỗi|Một lịch sử, không nhân seed, dữ liệu còn sau restart, lỗi migration chặn BE.|
+|T03 · Quyền|Thử token sai audience, hết hạn, tài khoản khóa, Y gọi Builder, B đổi id sang hồ sơ A|401/403/404 đúng hợp đồng, không lộ dữ liệu và không thay đổi DB.|
+|T04 · Mẫu|X tạo v1, publish, thử sửa schema và giấy tờ trực tiếp, clone v2, chạy hai publish với cùng expectedPublishedId|Bản cũ bất biến, tối đa một bản phát hành, nháp cũ vẫn mở v1, tạo mới dùng bản thắng.|
+|T05 · Validator|Chèn script, URL ngoài, khóa lạ, điều kiện không hỗ trợ. Bỏ qua FE gửi dữ liệu sai và so với Renderer|Không thực thi mã, từ chối cấu hình lỗi, BE chặn nộp sai, cho lưu nháp thiếu.|
+|T06 · Tệp|Tạm dừng PUT, đọc PENDING bằng connection khác. Dừng BE sau PUT trước TX2 và khởi động lại. Giả lập S3 mất kết nối, sai hash và thiếu object|Thấy PENDING trước PUT, job phục hồi đúng READY hoặc FAILED theo chính sách, không nộp tệp lỗi. TX1 rollback không có PUT.|
+|T07 · Liên kết|Gắn file khác app hoặc document khác schema, thử sai MIME, quá cỡ và tải file ngoài vòng|API chặn, FK ghép từ chối insert chéo, không rò nội dung.|
+|T08 · Tranh chấp|Dùng barrier để hai request cùng ETag chạy đồng thời. Thử riêng từng cặp lưu nháp, nộp, X/Y cùng nhận và duyệt/từ chối|Mỗi cặp chỉ một ghi thành công, không mất bản sửa, chỉ một vòng mới, một cán bộ, tối đa một result. Bên thua nhận lỗi theo hợp đồng.|
+|T09 · Luồng|Với mỗi trạng thái, chạy unit test cho mọi hành động. Thử sai vai trò, thiếu lý do, bỏ bước và đổi cán bộ|Chỉ các cạnh cho phép thành công, lý do hiển thị đúng, không ghi history cho lỗi.|
+|T10 · Bổ sung|Nộp hai tệp, yêu cầu bổ sung hai lần, mỗi lần giữ một và thay một, thử sửa vòng đầu|Ba snapshot cùng mã, số vòng 1–3, key giữ nguyên cho file cũ, key mới khi thay, vòng đầu không đổi, giữ cán bộ.|
+|T11 · Giao dịch|Gây lỗi khi ghi history sau insert submission và khi ghi result sau cập nhật trạng thái. Mất phản hồi sau commit rồi gửi lại|Rollback giữ nguyên nháp hoặc UNDER_REVIEW tương ứng, không có bản ghi lẻ. Retry không nhân đôi sau commit.|
+|T12 · Cleanup (hoãn)|Chạy hai job, chạy song song gắn nháp với dọn file, giả lập DELETE timeout. Dùng hạn giả trong môi trường test|Mặc định không xóa. Khi bật chỉ dọn file đủ điều kiện, không xóa file đã gắn hoặc cần giữ, retry không tạo tham chiếu hỏng.|
+|T13 · E2E|Chạy từng dòng bên dưới trên hai FE, kiểm tra DB, object và màn hình kết quả|Cả năm luồng đều chạy thành công, tải đúng tệp, lịch sử và kết quả khớp vòng cuối.|
+
+## T03 trong Phase 3
+
+Chạy theo [README](../README.md). Với hai API, thử không có token, sai mật khẩu, đúng mật khẩu, sai phân hệ và token bị sửa chữ ký. Mỗi lần gọi /me thành công phải nhận đúng login và role, không có mật khẩu hay token trong profile.
+
+Dùng dan02 đăng nhập trước khi khóa tài khoản. Trong lúc bị khóa, cả login và /me với token cũ phải trả 401. Mở lại tài khoản sau test. Dùng cùng endpoint kiểm tra quyền quản lý mẫu, canbo01 phải nhận 204 và canbo02 nhận 403. Unit test kiểm riêng token hết hạn, thiếu exp, sai issuer và sai audience với cùng khóa ký.
+
+Playwright kiểm tra chuyển hướng khi chưa đăng nhập, đăng nhập, quyền hiển thị và đăng xuất. Đẩy đồng hồ trình duyệt thêm 901 giây để kiểm tra hết phiên. Đây là test timer của FE. Test JWT hết hạn chạy độc lập trên Java. Các ca gọi Builder và đổi ID hồ sơ chờ triển khai API tương ứng.
+
+## T13 đi qua cả hai phân hệ
+
+|Thủ tục|Dữ liệu và nhánh thử|Điểm phân biệt|
+|---|---|---|
+|P01|Chủ cá nhân và tổ chức, duyệt|Mẫu 2, kiểm nhánh đại diện, không ép bản sao cá nhân vô điều kiện.|
+|P02|Nhiều thành viên, bổ sung rồi duyệt|Mẫu 3 và danh sách 6, giữ được từng dòng sau nộp lại.|
+|P03|Cổ đông sáng lập có và không có yếu tố nước ngoài, từ chối có lý do|Mẫu 4, phân biệt danh sách 7/8, kiểm điều kiện mẫu 10.|
+|P04|Đổi tên, duyệt|Đúng phần tên mẫu 12 và quyết định hoặc nghị quyết đúng nội dung.|
+|P05|Đổi trụ sở, bổ sung rồi từ chối|Đúng phần địa chỉ mẫu 12, kiểm tra nhánh thuế thủ công, không yêu cầu chứng từ suy diễn.|
+
+Nếu P04 chạy được với mẫu giả, team có thể xác nhận luồng nộp và duyệt. Để nghiệm thu nghiệp vụ, BA còn cần đối chiếu từng trường và ngoại lệ với bảng đã duyệt của từng thủ tục.
+
+Cuối ngày, tất cả ca trong [kế hoạch](IMPLEMENTATION_PLAN.md) của ngày đó phải pass và có evidence. Lỗi phân quyền, mất dữ liệu, ghi trùng hoặc sai phiên bản chặn nghiệm thu. Ghi rõ ca chưa chạy, lý do và ngày chạy lại.

@@ -1,0 +1,22 @@
+{
+  "name": "officer-web",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "dev": "next dev -H 127.0.0.1 -p 3101",
+    "start": "next start"
+  },
+  "dependencies": {
+    "next": "15.5.31",
+    "react": "19.2.9",
+    "react-dom": "19.2.9",
+    "@formio/react": "6.2.2",
+    "@formio/js": "5.7.3"
+  },
+  "devDependencies": {
+    "typescript": "5.8.3",
+    "@types/node": "20.17.30",
+    "@types/react": "19.1.8",
+    "@types/react-dom": "19.1.6"
+  }
+}
