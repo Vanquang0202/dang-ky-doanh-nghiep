@@ -1,0 +1,19 @@
+{
+  "name": "dkdn",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc --noEmit -p apps/citizen-web && tsc --noEmit -p apps/officer-web"
+  },
+  "devDependencies": {
+    "@next/eslint-plugin-next": "15.5.31",
+    "@typescript-eslint/parser": "8.46.4",
+    "bcryptjs": "3.0.2",
+    "eslint": "9.39.1",
+    "playwright": "1.56.1"
+  }
+}
