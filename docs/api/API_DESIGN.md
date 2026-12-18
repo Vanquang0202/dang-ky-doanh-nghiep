@@ -12,7 +12,7 @@ GET /me nhận Authorization Bearer, trả id, login, fullName, email, phone và
 
 Lỗi xác thực trả HTTP 401 với `{"code":"UNAUTHORIZED"}`. Người đã xác thực nhưng không đủ quyền nhận HTTP 403 với `{"code":"FORBIDDEN"}`. GET /actuator/health nằm ngoài prefix /api/v1 và cho phép truy cập công khai. Ngoài health và login, mọi endpoint đều cần Bearer của đúng phân hệ.
 
-Các API hồ sơ và cấu hình bên dưới là thiết kế cho giai đoạn tiếp theo.
+Officer API đã hỗ trợ danh mục, bản nháp và phát hành biểu mẫu. API hồ sơ vẫn là thiết kế.
 
 Danh sách trả items và nextCursor, limit mặc định 20, tối đa 100. Cursor theo cặp updatedAt và id, cá nhân mới trước, hàng chờ cũ trước.
 
@@ -50,11 +50,16 @@ Mỗi phần tử files chứa documentId của procedure_documents và fileId c
 |POST /applications/{id}/supplement|{reason} hiển thị cho người dân.|
 |POST /applications/{id}/reject|{reason} ghi vào history và result.message.|
 |POST /applications/{id}/approve|{message} cho kết quả mô phỏng.|
-|GET /procedures/{code}/schemas, GET /schemas/{id}|OFFICER có thêm FORM_MANAGER xem các phiên bản và chi tiết.|
+|GET /procedures|Danh mục thủ tục active dành cho cán bộ có FORM_MANAGER.|
+|GET /procedures/{code}/schemas, GET /schemas/{id}|OFFICER có thêm FORM_MANAGER xem các phiên bản mới trước, cursor theo revisionNo. Mỗi trang trả thêm published (bản đang áp dụng hoặc null). Chi tiết trả ETag theo version.|
 |POST /procedures/{code}/schemas|Tạo DRAFT mới, có thể truyền cloneFromId cùng thủ tục, sao chép cả cấu hình giấy tờ với id mới. Khóa procedure để cấp revision_no.|
 |PUT /schemas/{id}|If-Match, {schemaJson,documents,sourceRef} thay trọn bản DRAFT. Mỗi cấu hình có typeId, label, mode, conditionJson, minFiles, maxFiles, maxFileSize, allowedFormats và sourceRef.|
 |GET /document-types|Danh mục mã nội bộ phục vụ Builder.|
-|POST /schemas/{id}/publish|If-Match và expectedPublishedId có thể null khi lần đầu. So với bản hiện hành trong khóa procedure để tránh hai lần publish đè nhau.|
+|POST /schemas/{id}/publish|FORM_MANAGER gửi If-Match của nháp và `{"expectedPublishedId":null}` khi phát hành lần đầu. Khi thay thế, truyền UUID bản đang áp dụng. Thiếu trường trả 400, bản hiện hành thay đổi trả 409 PUBLISHED_CHANGED. Thành công trả 200 kèm chi tiết và ETag mới.|
+
+Ví dụ P01 có revisionNo 2, version 0. Khi sửa gửi `If-Match: "0"`, lưu thành công vẫn là phiên bản số 2 nhưng ETag thành `"1"`. Thiếu header trả 428, version cũ trả 412, mẫu không còn DRAFT trả 409. Lỗi JSON trả 400, cấu hình không hỗ trợ trả 422. Các lỗi này không thay đổi dữ liệu.
+
+Điều kiện giấy tờ dùng `{"op":"EQ","key":"demoName","value":"A"}`, hỗ trợ NE và nhóm AND/OR có mảng rules. Chỉ tham chiếu trường đơn cấp gốc. Với REQUIRED và OPTIONAL để conditionJson là null.
 
 ## Tra cứu trên cả hai Backend
 
@@ -84,3 +89,7 @@ POST tạo nháp và upload chưa có khóa idempotency, không tự động ret
 ```json
 {"code":"VALIDATION_FAILED","requestId":"demo-01","errors":[{"path":"files[0]","code":"FILE_NOT_READY"}]}
 ```
+
+Phase 4.3 dùng token CITIZEN. GET /procedures trả items gồm code và name. GET /procedures/{code} trả procedure, schemaId, revisionNo, sourceRef, schemaJson và documents. Thủ tục active chưa phát hành trả 200 với schemaId null. Thủ tục ngừng hoạt động hoặc không tồn tại trả 404.
+
+POST /procedures/{code}/validate nhận {schemaId,data}. Citizen API đọc bản PUBLISHED và giấy tờ trong cùng một câu SELECT. Khi schemaId đã đổi, trả 409 PUBLISHED_CHANGED để người dân chủ động mở bản mới. Dữ liệu sai trả 422 với errors gồm path và message. Kết quả hợp lệ trả valid và requiredDocumentIds, gồm giấy tờ bắt buộc và giấy tờ thỏa điều kiện. Thao tác này chỉ đọc dữ liệu.

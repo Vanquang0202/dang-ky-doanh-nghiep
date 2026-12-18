@@ -11,7 +11,7 @@ if (localBuild) {
 }
 const credentials = JSON.parse(readFileSync(".local/demo.json", "utf8"));
 const browser = await chromium.launch({ channel: "msedge", headless: true });
-const evidence = "docs/evidence/2026-12-17";
+const evidence = process.env.UI_EVIDENCE || "docs/evidence/2026-12-17";
 console.log(new Date().toISOString(), browser.version());
 try {
   for (const [port, login] of [[env.CITIZEN_WEB_PORT, "dan01"], [env.OFFICER_WEB_PORT, "canbo01"],
@@ -35,6 +35,16 @@ try {
     assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie]), [0, 0, ""]);
     console.log(login, "authenticated, manager menu:", visible, "no browser storage");
     await page.screenshot({ path: evidence + "/profile-" + login + ".png" });
+    if (login === "dan01") {
+      await page.setViewportSize({width:390,height:844});
+      await page.screenshot({path:evidence+"/citizen-mobile.png",fullPage:true});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+      await page.getByLabel("Tìm theo tên hoặc mã thủ tục").fill("co phan");
+      assert.equal(await page.locator(".catalog li").count(), 1);
+      assert.match(await page.locator(".catalog li").innerText(), /P03/);
+      await page.getByRole("link", {name:"Hồ sơ của tôi"}).click();
+      await page.getByText("Chức năng nộp và theo dõi hồ sơ đang được phát triển.").waitFor();
+    }
     await page.getByRole("button", { name: "Đăng xuất" }).click();
     await page.waitForURL(origin + "/login");
     await page.getByLabel("Mật khẩu").waitFor();

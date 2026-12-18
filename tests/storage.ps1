@@ -15,7 +15,7 @@ select (select count(*) from pg_tables where schemaname='public' and tablename <
        (select md5(string_agg(id::text, ',' order by code)) from roles);
 '@
     $row = Invoke-LocalCompose exec -T postgres psql -U dkdn -At -v ON_ERROR_STOP=1 -c $query
-    if ($row -notlike '14|4|5|3|*') { throw "Unexpected seed: $row" }
+    if ($row -notlike '14|5|5|3|*') { throw "Unexpected seed: $row" }
     return $row
 }
 
