@@ -15,7 +15,7 @@ import java.util.UUID;
 final class Tokens {
     record Access(String accessToken, long expiresIn) {}
 
-    private static final long LIFETIME = 900;
+    private static final long LIFETIME = 86400;
     private final String issuer;
     private final String audience;
     private final JwtEncoder encoder;

@@ -22,7 +22,7 @@ class TokensTest {
     void validToken() {
         var issued = tokens.issue(user);
         assertEquals(user.toString(), tokens.decoder().decode(issued.accessToken()).getSubject());
-        assertEquals(900, issued.expiresIn());
+        assertEquals(86400, issued.expiresIn());
     }
 
     @Test

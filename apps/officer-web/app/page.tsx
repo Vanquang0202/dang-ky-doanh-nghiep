@@ -1,5 +1,5 @@
-import { Account } from "../../../libs/portal/session";
+import { OfficerDashboard } from "../../../libs/portal/navigation";
 
 export default function Home() {
-  return <Account />;
+  return <OfficerDashboard />;
 }
