@@ -346,7 +346,7 @@ export function CitizenCatalog() {
               <h3>{item.name}</h3>
 
               <div className="dk-card-footer">
-                <span>{item.code}</span>
+                <Link href={"/procedures/"+encodeURIComponent(item.code)}>Mở biểu mẫu</Link>
               </div>
             </article>
           ))}
