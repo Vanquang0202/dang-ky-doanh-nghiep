@@ -12,3 +12,5 @@
 !libs/portal/
 !libs/portal/**
 !eslint.config.mjs
+**/node_modules
+**/.next

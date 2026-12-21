@@ -80,6 +80,30 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+  citizen-web:
+    build:
+      context: .
+      dockerfile: infra/web.Dockerfile
+      args:
+        APP: citizen-web
+    ports: ["127.0.0.1:${CITIZEN_WEB_PORT:-3100}:3000"]
+    environment:
+      API_URL: http://citizen-api:8080
+      NEXT_TELEMETRY_DISABLED: "1"
+    depends_on:
+      - citizen-api
+  officer-web:
+    build:
+      context: .
+      dockerfile: infra/web.Dockerfile
+      args:
+        APP: officer-web
+    ports: ["127.0.0.1:${OFFICER_WEB_PORT:-3101}:3000"]
+    environment:
+      API_URL: http://officer-api:8080
+      NEXT_TELEMETRY_DISABLED: "1"
+    depends_on:
+      - officer-api
 
 volumes:
   pgdata:
