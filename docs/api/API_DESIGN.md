@@ -1,0 +1,86 @@
+# API cho hai phân hệ
+
+Ví dụ, người dân mở nháp P04, upload quyết định đổi tên rồi lưu nháp. Frontend gọi lần lượt GET /applications/{id}, POST /applications/{id}/files và PUT /applications/{id}/draft. Upload chỉ trả về fileId và trạng thái. Frontend cần đợi READY rồi gửi fileId trong danh sách files khi lưu. Nếu bỏ qua bước lưu, lần nộp tiếp theo vẫn dùng danh sách file cũ.
+
+Hai Frontend đều dùng prefix /api/v1 và proxy tới Backend tương ứng. API dùng JSON UTF-8, id dạng UUID và thời gian UTC theo ISO 8601.
+
+## Đăng nhập và quyền truy cập (Phase 3)
+
+POST /auth/login nhận JSON gồm login và password. Khi thành công, API trả accessToken và expiresIn tính bằng giây (900). Không gửi mật khẩu quá 72 byte UTF-8. Sai thông tin, sai phân hệ hoặc tài khoản bị khóa đều trả 401. Mỗi API giới hạn theo tên đăng nhập trong bộ nhớ. Quá 10 lần liên tiếp khi chưa đăng nhập thành công thì trả 429. Chờ một phút kể từ lần thử cuối.
+
+GET /me nhận Authorization Bearer, trả id, login, fullName, email, phone và roles của tài khoản hiện tại. Officer API có thêm GET /me/permissions/form-manager để kiểm tra quyền, trả 204 nếu có cả OFFICER và FORM_MANAGER. Thiếu quyền trả 403. Endpoint này chưa thao tác biểu mẫu.
+
+Lỗi xác thực trả HTTP 401 với `{"code":"UNAUTHORIZED"}`. Người đã xác thực nhưng không đủ quyền nhận HTTP 403 với `{"code":"FORBIDDEN"}`. GET /actuator/health nằm ngoài prefix /api/v1 và cho phép truy cập công khai. Ngoài health và login, mọi endpoint đều cần Bearer của đúng phân hệ.
+
+Các API hồ sơ và cấu hình bên dưới là thiết kế cho giai đoạn tiếp theo.
+
+Danh sách trả items và nextCursor, limit mặc định 20, tối đa 100. Cursor theo cặp updatedAt và id, cá nhân mới trước, hàng chờ cũ trước.
+
+Chi tiết hồ sơ trả code, enterpriseName, status, version, schemaId, latestRound, allowedActions và ETag phiên bản dạng "7". Máy chủ luôn kiểm lại quyền.
+
+## Citizen API
+
+|Phương thức và đường dẫn|Dữ liệu và kết quả|
+|---|---|
+|GET /procedures, GET /procedures/{code}|Danh mục active, chi tiết trả căn cứ, schema PUBLISHED và documents. Chưa có mẫu thì không cho tạo.|
+|POST /applications|{procedureCode,schemaId} → 201, Location và chi tiết nháp. Mẫu vừa đổi trả 409.|
+|GET /applications?status=, GET /applications/{id}|Chỉ của mình. Chi tiết kèm schema đã ghim, nháp nếu có, fileId đã chọn và yêu cầu bổ sung hiện tại.|
+|POST /applications/{id}/files|multipart trường file, một tệp mỗi request khi được sửa. 201 {fileId,state} hoặc 202 PENDING với Location khi đang đối soát. Không tăng version app.|
+|GET /applications/{id}/files, GET /applications/{id}/files/{fileId}|Danh sách và metadata trong phạm vi chủ hồ sơ để tìm lại upload mất phản hồi.|
+|GET /applications/{id}/files/{fileId}/content|Stream READY được phép đọc trong app.|
+|PUT /applications/{id}/draft|If-Match, thay toàn bộ data và files, trả version mới. Bỏ liên kết bằng cách bỏ phần tử trong files, không DELETE object.|
+|POST /applications/{id}/submit hoặc /applications/{id}/resubmit|If-Match, body rỗng, nộp đúng bản đã lưu, trả status, version, round và submissionId.|
+
+Body dưới đây lưu được một nháp trống. Khi nộp, Backend sẽ kiểm tra thêm các trường và giấy tờ bắt buộc theo phiên bản đã chọn.
+
+```json
+{"data":{},"files":[]}
+```
+
+Mỗi phần tử files chứa documentId của procedure_documents và fileId của stored_files. Không nhận objectKey, ownerId hoặc schema thay thế.
+
+## Officer API
+
+|Phương thức và đường dẫn|Phạm vi và hợp đồng|
+|---|---|
+|GET /applications?queue=waiting hoặc queue=mine|OFFICER, lọc thêm enterpriseName theo tiền tố, code, procedureCode, status. waiting chỉ metadata SUBMITTED. mine chỉ hồ sơ được giao.|
+|GET /applications/{id}|Hàng chờ trả tóm tắt và ETag để nhận. Sau nhận chỉ người được giao đọc nội dung đã nộp. Không trả nháp đang bổ sung.|
+|POST /applications/{id}/receive|Nhận cho chính mình, body rỗng.|
+|POST /applications/{id}/review|Bắt đầu xét hoặc xét lại, body rỗng.|
+|POST /applications/{id}/supplement|{reason} hiển thị cho người dân.|
+|POST /applications/{id}/reject|{reason} ghi vào history và result.message.|
+|POST /applications/{id}/approve|{message} cho kết quả mô phỏng.|
+|GET /procedures/{code}/schemas, GET /schemas/{id}|OFFICER có thêm FORM_MANAGER xem các phiên bản và chi tiết.|
+|POST /procedures/{code}/schemas|Tạo DRAFT mới, có thể truyền cloneFromId cùng thủ tục, sao chép cả cấu hình giấy tờ với id mới. Khóa procedure để cấp revision_no.|
+|PUT /schemas/{id}|If-Match, {schemaJson,documents,sourceRef} thay trọn bản DRAFT. Mỗi cấu hình có typeId, label, mode, conditionJson, minFiles, maxFiles, maxFileSize, allowedFormats và sourceRef.|
+|GET /document-types|Danh mục mã nội bộ phục vụ Builder.|
+|POST /schemas/{id}/publish|If-Match và expectedPublishedId có thể null khi lần đầu. So với bản hiện hành trong khóa procedure để tránh hai lần publish đè nhau.|
+
+## Tra cứu trên cả hai Backend
+
+Các endpoint sau dùng GET với prefix /applications/{id}. Chỉ chủ hồ sơ và cán bộ được giao mới có quyền truy cập.
+
+- `/history` trả lịch sử xử lý theo thời gian.
+- `/submissions` liệt kê các lần nộp. `/submissions/{round}` trả dữ liệu, schema và attachments của lần được chọn.
+- `/submissions/{round}/files/{fileId}/content` chỉ trả nội dung nếu file thuộc đúng lần nộp. Backend không trả URL bucket.
+- `/result` trả quyết định cuối hoặc 404 nếu hồ sơ chưa có kết quả.
+
+## Tranh chấp và lỗi
+
+Ví dụ, sau khi lưu nháp, Frontend nhận ETag `"8"`. Request nộp phải gửi `If-Match: "8"`. Nếu dùng lại `"7"` từ trước khi lưu, Backend trả 412. Quy tắc này áp dụng cho mọi POST chuyển trạng thái hồ sơ. Khi thành công API trả 200 và ETag mới.
+
+Xem [điều kiện từng cạnh](../architecture/DATA_FLOW.md). Thiếu điều kiện trả 428, version cũ trả 412, sai cạnh hoặc đã được nhận trả 409 khi còn quyền xem. Gửi lại cùng version không tạo vòng hay kết quả thứ hai. Sau timeout đọc lại lịch sử.
+
+POST tạo nháp và upload chưa có khóa idempotency, không tự động retry, đối chiếu danh sách trước.
+
+|HTTP|Cách FE xử lý|
+|---|---|
+|400, 413, 415|Sửa định dạng, kích thước hay loại tệp.|
+|401, 403, 404|Đăng nhập lại, báo thiếu quyền chức năng, hoặc ẩn tài nguyên ngoài phạm vi.|
+|409, 412, 428|Tải lại trạng thái và ETag. Giữ thay đổi trên màn hình để người dùng so sánh trước khi lưu lại.|
+|422|Hiển thị lỗi theo path hoặc documentId, gồm file chưa READY.|
+|500, 503|Hiển thị requestId, kiểm tra kết quả hành động trước khi thử lại. Không trả stack trace.|
+
+```json
+{"code":"VALIDATION_FAILED","requestId":"demo-01","errors":[{"path":"files[0]","code":"FILE_NOT_READY"}]}
+```
