@@ -1,0 +1,25 @@
+package vn.dkdn.citizen.forms;
+import com.fasterxml.jackson.databind.*;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+class InputValidatorTest {
+    private final ObjectMapper json=new ObjectMapper();
+    @Test void gridAndNestedLimits() throws Exception {
+        var schema=json.readTree("""
+        {"components":[{"type":"datagrid","key":"rows","validate":{"minLength":1,"maxLength":1},
+        "components":[{"type":"number","key":"n","validate":{"min":1,"max":4,"required":true}},
+        {"type":"textfield","key":"t","validate":{"minLength":2,"maxLength":3}}]}]}
+        """);
+        for(String invalid:new String[]{"{}","[]","{\"rows\":[]}","{\"rows\":[{},{}]}","{\"rows\":[{\"n\":0}]}",
+            "{\"rows\":[{\"n\":5}]}","{\"rows\":[{\"n\":\"2\"}]}","{\"extra\":1}","{\"rows\":[{\"n\":2,\"t\":\"a\"}]}"})
+            assertFalse(InputValidator.validate(schema,json.readTree(invalid)).isEmpty(),invalid);
+        assertTrue(InputValidator.validate(schema,json.readTree("{\"rows\":[{\"n\":2,\"t\":\"ok\"}]}")).isEmpty());
+    }
+    @Test void nestedConditions() throws Exception {
+        var rule=json.readTree("""
+        {"op":"AND","rules":[{"op":"EQ","key":"n","value":1},{"op":"OR","rules":[{"op":"NE","key":"t","value":"B"}]}]}
+        """);
+        assertTrue(InputValidator.matches(rule,json.readTree("{\"n\":1.0,\"t\":\"A\"}")));
+        assertFalse(InputValidator.matches(rule,json.readTree("{\"n\":1}")));
+    }
+}
