@@ -2,11 +2,11 @@
 
 MVP chạy local cho 5 thủ tục. Người dân lập và nộp hồ sơ. Cán bộ tiếp nhận, yêu cầu bổ sung và trả kết quả trên phân hệ riêng.
 
-Phase 3 đã có đăng nhập, phân quyền và trang thông tin tài khoản. Biểu mẫu và xét duyệt chưa triển khai. Chỉ dùng dữ liệu giả.
+Phase 4.2 hỗ trợ tạo nháp, sao chép và phát hành biểu mẫu thử nghiệm ở phân hệ cán bộ. Chưa triển khai nộp hồ sơ hay xét duyệt.
 
 ## Chạy local
 
-Dùng PowerShell tại thư mục gốc, Docker Desktop chạy Linux containers, Compose v2.38.1, JDK 21 và Maven 3.9.11. Hai web dùng npm workspaces, Node 20.18.1, Next.js 15.5.31 và React 19.2.9. Form.io JS 5.7.3 và React 6.2.2 đã có trong dependency, chưa tích hợp Builder hay Renderer.
+Dùng PowerShell tại thư mục gốc, Docker Desktop chạy Linux containers, Compose v2.38.1, JDK 21 và Maven 3.9.11. Hai web dùng npm workspaces, Node 20.18.1, Next.js 15.5.31 và React 19.2.9. Web cán bộ dùng Form.io JS 5.7.3 cho Builder và xem trước.
 
 Các lệnh dưới đây dành cho lần chạy đầu tiên. Docker Desktop cần được mở trước. Kiểm tra các cổng trong `.env.example` và đổi trong `.env` nếu trùng. Dùng PowerShell 7 và Google Chrome để chạy browser test trên Windows.
 
@@ -39,6 +39,8 @@ PostgreSQL dùng 127.0.0.1:25432, database dkdn. S3 dùng http://127.0.0.1:18333
 
 Token nằm trong bộ nhớ trang trong 15 phút. Khi tải lại trang, đăng xuất hoặc hết phiên, người dùng đăng nhập lại. Đăng xuất xóa token phía trình duyệt. Token đã sao chép vẫn có thể dùng tới khi hết hạn nếu tài khoản còn quyền.
 
+Đăng nhập bằng canbo01, vào **Quản lý biểu mẫu**, chọn thủ tục rồi tạo nháp. Kéo trường từ bên trái, rê chuột lên trường và chọn sửa để đặt mã, nhãn và giới hạn. Xem trước chỉ chạy trên web cán bộ. Mỗi lần lưu thay toàn bộ cấu hình và giấy tờ của bản nháp. Lưu nháp rồi chọn Phát hành biểu mẫu và kiểm tra phiên bản sắp ngừng áp dụng. Muốn sửa bản đã phát hành, chọn Sao chép thành bản nháp.
+
 ## Build và test
 
 ```powershell
@@ -48,11 +50,15 @@ node tests/auth.mjs $env:COMPOSE_PROJECT_NAME
 node tests/browser.mjs
 ./tests/storage.ps1 $env:COMPOSE_PROJECT_NAME
 ./tests/npm-workspaces.ps1
+node tests/forms.mjs
+node tests/forms-browser.mjs
 ```
 
 Maven verify kiểm tra health, bảo vệ endpoint và JWT. `auth.mjs` tạm khóa dan02 rồi luôn mở lại trong `finally`. Các script Docker nhận project name tường minh; chỉ chạy trên project demo đã chỉ định. Browser test dùng Chrome và lưu ảnh trong `.local/evidence/pr17/`.
 
 Script storage chạy lại Flyway, so sánh dữ liệu mẫu, upload file giả và restart PostgreSQL cùng SeaweedFS trong project được truyền vào. File test nằm trong prefix `smoke/`. Không lưu nội dung `.env`, mật khẩu, JWT hoặc kết quả đầy đủ của `docker compose config` vào evidence.
+
+`node tests/publish.mjs` cần JAR Officer API đã build. Script tạo stack Compose riêng để test phát hành đồng thời và rollback. Hai script forms tạo bản nháp thử nghiệm trong database local; `forms-browser.mjs --publish` chỉ chạy khi P04 chưa có bản đang áp dụng và sẽ để lại hai phiên bản giả. Kiểm tra project và dữ liệu trước khi chạy.
 
 Chạy `docker compose -p $env:COMPOSE_PROJECT_NAME stop` để dừng, `docker compose -p $env:COMPOSE_PROJECT_NAME start` để chạy lại. Hai volume pgdata và objects giữ dữ liệu. Sau khi build lại JAR, chạy `docker compose -p $env:COMPOSE_PROJECT_NAME up -d --force-recreate citizen-api officer-api` để mount JAR mới.
 
