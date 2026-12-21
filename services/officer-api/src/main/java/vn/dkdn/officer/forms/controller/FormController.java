@@ -49,6 +49,12 @@ public class FormController {
                 .eTag(Long.toString(result.version())).body(result);
     }
 
+    @PutMapping("/schemas/{id}")
+    public ResponseEntity<Detail> save(@PathVariable UUID id, @RequestHeader(value = "If-Match", required = false) String match,
+                                       @RequestBody(required = false) String body) {
+        return response(service.save(id, match, body));
+    }
+
     private ResponseEntity<Detail> response(Detail result) {
         return ResponseEntity.ok().eTag(Long.toString(result.version())).body(result);
     }

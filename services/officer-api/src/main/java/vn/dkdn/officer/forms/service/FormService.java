@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.dkdn.officer.forms.dto.Forms.*;
 import vn.dkdn.officer.forms.exception.FormException;
 import vn.dkdn.officer.forms.repository.FormRepository;
-
+import vn.dkdn.officer.forms.validation.DraftValidator;
 
 import java.util.List;
 import java.util.UUID;
@@ -23,11 +23,11 @@ public class FormService {
             .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
             .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS).build();
     private final FormRepository repo;
+    private final DraftValidator validator;
 
-
-    public FormService(FormRepository repo) {
+    public FormService(FormRepository repo, DraftValidator validator) {
         this.repo = repo;
-
+        this.validator = validator;
     }
 
     public List<CatalogItem> procedures() { return repo.procedures(); }
@@ -56,11 +56,42 @@ public class FormService {
         Draft draft = new Draft(json.createObjectNode().put("display", "form")
                 .set("components", json.createArrayNode()), List.of(), "Thử nghiệm kỹ thuật");
         if (request.cloneFromId() != null) {
-            throw FormException.invalid("Chưa hỗ trợ sao chép.");
+            var original = repo.find(request.cloneFromId(), true);
+            if (!procedure.equals(original.procedureId()))
+                throw FormException.invalid("Chỉ sao chép phiên bản cùng thủ tục.");
+            draft = new Draft(original.schemaJson(), original.documents(), original.sourceRef());
+            validator.validate(draft, repo.types());
         }
         UUID id = repo.insert(procedure, user, draft);
         repo.replaceDocuments(id, draft.documents());
         return repo.find(id, false);
+    }
+
+    @Transactional
+    public Detail save(UUID id, String match, String body) {
+        requireMatch(match);
+        Draft draft = parse(body, Draft.class);
+        Detail current = repo.find(id, true);
+        checkDraft(current, match);
+        validator.validate(draft, repo.types());
+        if (repo.update(id, current.version(), draft) != 1) throw stale();
+        repo.replaceDocuments(id, draft.documents());
+        return repo.find(id, false);
+    }
+
+    private void requireMatch(String match) {
+        if (match == null) throw new FormException(428, "IF_MATCH_REQUIRED", "Thiếu If-Match.");
+        if (!match.matches("\"[0-9]+\"")) throw new FormException(400, "INVALID_ETAG", "If-Match không hợp lệ.");
+    }
+
+    private void checkDraft(Detail current, String match) {
+        if (!current.state().equals("DRAFT"))
+            throw new FormException(409, "NOT_DRAFT", "Phiên bản đã được phát hành. Tải lại danh sách để xem trạng thái mới nhất.");
+        if (!match.equals("\"" + current.version() + "\"")) throw stale();
+    }
+
+    private FormException stale() {
+        return new FormException(412, "STALE_VERSION", "Bản nháp đã thay đổi. Mở lại để xem bản mới nhất.");
     }
 
     private <T> T parse(String body, Class<T> type) {
