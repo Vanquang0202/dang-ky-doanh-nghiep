@@ -66,6 +66,20 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+  officer-api:
+    image: eclipse-temurin:21-jre
+    command: ["java", "-Xmx256m", "-jar", "/app.jar"]
+    volumes:
+      - ./services/officer-api/target/officer-api.jar:/app.jar:ro
+    ports: ["127.0.0.1:${OFFICER_API_PORT:-18181}:8080"]
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/dkdn
+      SPRING_DATASOURCE_USERNAME: officer_api
+      JWT_SECRET: ${OFFICER_JWT_SECRET:?Run node infra/demo.mjs init}
+      SPRING_DATASOURCE_PASSWORD: ${OFFICER_PASSWORD:?}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   pgdata:
