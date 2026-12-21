@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSession } from "../../../../libs/portal/session";
-
+import { Documents, documentErrors } from "./Documents";
 import type { Detail, Item, Revision } from "./types";
 
 
@@ -114,6 +114,14 @@ function Workspace({ token }: { token: string }) {
     setStep(data.state === "DRAFT" ? 0 : 3);
   }
 
+  async function publish() {
+    if (!detail || readonly || dirty || !etag) return;
+    const { data, tag } = await api("/schemas/" + detail.id + "/publish", "POST",
+      { expectedPublishedId: published?.id ?? null }, etag);
+    open(data, tag);
+    setMessage("Đã phát hành phiên bản " + data.revisionNo + ". Đây là biểu mẫu thử nghiệm local.");
+  }
+
   async function create(cloneFromId?: string) {
     const { data, tag } = await api("/procedures/" + code + "/schemas", "POST", { cloneFromId });
     open(data, tag);
@@ -129,6 +137,7 @@ function Workspace({ token }: { token: string }) {
 
   async function save() {
     if (!detail || !etag) throw Error("Thiếu phiên bản cập nhật. Hãy mở lại bản nháp.");
+    if (detail.documents.some(doc=>Object.values(documentErrors(doc)).some(Boolean))) { setStep(2); throw Error("Kiểm tra các giấy tờ được đánh dấu bên dưới."); }
     const documents = detail.documents.map(doc => {
       let conditionJson = doc.conditionJson;
       if (typeof conditionJson === "string") {
@@ -185,10 +194,25 @@ function Workspace({ token }: { token: string }) {
         {detail.state === "DRAFT" && <>
 
           <button disabled={busy} onClick={() => run(save)}>Lưu bản nháp</button>
-
+          {step === 3 && <button className="primary" disabled={busy || dirty || !etag || !detail.schemaJson.components.length}
+            title={dirty ? "Lưu thay đổi trước khi phát hành" : undefined}
+            onClick={() => confirmPublish.current?.showModal()}>Phát hành biểu mẫu</button>}
         </>}
       </div>
-      {!readonly && <p>{busy ? "Đang xử lý yêu cầu." : dirty ? "Lưu thay đổi trước khi phát hành." : !detail.schemaJson.components.length ? "Thêm và lưu ít nhất một trường trước khi phát hành." : !etag ? "Mở lại phiên bản để phát hành." : ""}</p>}      <nav className="toolbar" aria-label="Các bước cấu hình">{["Thông tin chung","Thiết kế biểu mẫu","Giấy tờ cần nộp","Xem trước"].map((name,index)=><button key={name} className={step === index ? "primary" : undefined} aria-current={step === index ? "step" : undefined} onClick={()=>setStep(index)}>{index+1}. {name}</button>)}</nav>
+      {!readonly && <p>{busy ? "Đang xử lý yêu cầu." : dirty ? "Lưu thay đổi trước khi phát hành." : !detail.schemaJson.components.length ? "Thêm và lưu ít nhất một trường trước khi phát hành." : !etag ? "Mở lại phiên bản để phát hành." : ""}</p>}<dialog ref={confirmPublish} aria-labelledby="publish-title">
+        <h2 id="publish-title">Phát hành phiên bản {detail.revisionNo}?</h2>
+        <p>{procedures.find(p => p.code === code)?.name}</p>
+        <p>{published ? "Phiên bản " + published.revisionNo + " sẽ ngừng áp dụng. " : ""}
+          Sau khi phát hành, bạn chỉ có thể sửa bằng cách sao chép thành bản nháp mới.</p>
+        <div className="toolbar">
+          <button onClick={() => confirmPublish.current?.close()}>Hủy</button>
+          <button className="primary" onClick={() => {
+            confirmPublish.current?.close();
+            run(publish);
+          }}>Xác nhận phát hành</button>
+        </div>
+      </dialog>
+      <nav className="toolbar" aria-label="Các bước cấu hình">{["Thông tin chung","Thiết kế biểu mẫu","Giấy tờ cần nộp","Xem trước"].map((name,index)=><button key={name} className={step === index ? "primary" : undefined} aria-current={step === index ? "step" : undefined} onClick={()=>setStep(index)}>{index+1}. {name}</button>)}</nav>
       <fieldset hidden={step !== 0} disabled={busy || readonly}>
         <legend>1. Thông tin chung</legend><label>Căn cứ biểu mẫu<input value={detail.sourceRef} onChange={e => edit({ sourceRef: e.target.value })}/></label>
       </fieldset>
@@ -197,7 +221,7 @@ function Workspace({ token }: { token: string }) {
         <Builder schema={detail.schemaJson} preview={preview} change={schemaJson => edit({ schemaJson })}/>
       </div></>}
       <fieldset aria-label="Giấy tờ cần nộp" hidden={step !== 2} disabled={busy || readonly}>
-        <p>{detail.documents.length} loại giấy tờ đã cấu hình.</p>
+        <Documents types={types} rules={detail.documents} change={documents => edit({ documents })}/>
       </fieldset>
     </div>}
   </div>;
