@@ -11,7 +11,7 @@ if (localBuild) {
 }
 const credentials = JSON.parse(readFileSync(".local/demo.json", "utf8"));
 const browser = await chromium.launch({ channel: "chrome", headless: true });
-const evidence = ".local/evidence/pr17";
+const evidence = process.env.UI_EVIDENCE || ".local/evidence/pr17";
 mkdirSync(evidence, { recursive: true });
 const save = (page, name) => page.screenshot({ path: evidence + "/" + name + ".png" });
 console.log(new Date().toISOString(), browser.version());
@@ -29,9 +29,9 @@ try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 720 } });
     await page.goto(origin + "/login");
     await page.getByLabel("Tên đăng nhập").fill(user);
-    await page.getByLabel("Mật khẩu").fill(password);
+    await page.locator("#password").fill(password);
     await page.getByRole("button", { name: "Đăng nhập" }).click();
-    const error = page.locator("form p[role=alert]");
+    const error = page.locator("form [role=alert]");
     await error.waitFor();
     assert.match(await error.innerText(), /Tài khoản hoặc mật khẩu không đúng/);
     await page.locator("#login").fill("");
@@ -57,33 +57,43 @@ try {
     await page.getByLabel("Tên đăng nhập").waitFor();
     console.log(origin, login, "anonymous redirected");
     await page.getByLabel("Tên đăng nhập").fill(login);
-    await page.getByLabel("Mật khẩu").fill(credentials[login]);
+    await page.locator("#password").fill(credentials[login]);
     await page.getByRole("button", { name: "Đăng nhập" }).click();
     await page.waitForURL(origin + "/");
-    await page.getByText(login, { exact: true }).waitFor();
-    const visible = await page.getByText("Quản lý biểu mẫu", { exact: true }).isVisible();
+    await page.locator(".dk-user-link").waitFor();
+    const visible = await page.locator("nav a[href='/forms']").count() > 0;
     assert.equal(visible, login === "canbo01");
     assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie]), [0, 0, ""]);
     console.log(login, "authenticated, manager menu:", visible, "no browser storage");
     if (login === "dan01") await save(page, "01-citizen-login-success");
     if (login === "canbo01") {
       await save(page, "02-officer-login-success");
-      await page.getByText("Quản lý biểu mẫu", { exact: true }).click();
+      await page.locator("nav a[href='/forms']").filter({ visible: true }).first().click();
       await save(page, "03-form-manager-permission");
     }
     if (login === "canbo02") await save(page, "04-officer-without-form-manager");
-    await page.getByRole("button", { name: "Đăng xuất" }).click();
+    if (login === "dan01") {
+      await page.setViewportSize({width:390,height:844});
+      await page.screenshot({path:evidence+"/citizen-mobile.png",fullPage:true});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+      await page.getByLabel("Tìm theo tên hoặc mã thủ tục").fill("co phan");
+      assert.equal(await page.locator(".dk-procedure-card").count(), 1);
+      assert.match(await page.locator(".dk-procedure-card").innerText(), /P03/);
+      await page.getByRole("link", {name:"Hồ sơ của tôi"}).click();
+      await page.locator("#records h3").waitFor();
+    }
+    await page.getByRole("button", { name: "Đăng xuất" }).filter({visible:true}).first().click();
     await page.waitForURL(origin + "/login");
-    await page.getByLabel("Mật khẩu").waitFor();
-    assert.equal(await page.getByLabel("Mật khẩu").inputValue(), "");
+    await page.locator("#password").waitFor();
+    assert.equal(await page.locator("#password").inputValue(), "");
     await save(page, "09-logout");
     console.log(login, "logout OK");
     if (login === "dan01") {
       await page.getByLabel("Tên đăng nhập").fill(login);
-      await page.getByLabel("Mật khẩu").fill(credentials[login]);
+      await page.locator("#password").fill(credentials[login]);
       await page.getByRole("button", { name: "Đăng nhập" }).click();
       await page.waitForURL(origin + "/");
-      await page.getByText(login, { exact: true }).waitFor();
+      await page.locator(".dk-user-link").waitFor();
       await page.clock.fastForward(901000);
       await page.waitForURL(origin + "/login");
       await save(page, "10-session-expired");

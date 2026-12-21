@@ -25,16 +25,21 @@ async function call(path,status,body,auth=token,url=base){
  assert.equal(r.status,status,path);return r.json();
 }
 const list=await call("/procedures",200);assert.equal(list.items.length,Number(sql("select count(*) from procedures where active")));
-const form=await call("/procedures/P01",200);assert.equal(form.revisionNo,6);
-assert.equal(form.schemaId,sql("select s.id from form_schemas s join procedures p on p.id=s.procedure_id where p.code='P01' and s.state='PUBLISHED'"));
+const fixture=process.argv.includes("--fixture");
+const code=fixture?"P04":"P01";
+const form=await call("/procedures/"+code,200);assert.equal(form.revisionNo,fixture?2:6);
+assert.equal(form.schemaId,sql("select s.id from form_schemas s join procedures p on p.id=s.procedure_id where p.code='"+code+"' and s.state='PUBLISHED'"));
 assert.deepEqual(form.schemaJson,JSON.parse(sql("select schema_json from form_schemas where id='"+form.schemaId+"'")));
 const data=Object.fromEntries(form.schemaJson.components.map(f=>[f.key,f.type==="number"?100:f.type==="select"?f.data.values[0].value:"Thử nghiệm"]));
-const validate=(input,status,id=form.schemaId)=>call("/procedures/P01/validate",status,{schemaId:id,data:input});
+const validate=(input,status,id=form.schemaId)=>call("/procedures/"+code+"/validate",status,{schemaId:id,data:input});
 assert.ok((await validate(data,200)).valid);
-for(const bad of [{},[],{...data,other:true},{...data,vonDieuLe:"100"},{...data,nganhNghe:"INVALID"}])await validate(bad,422);
+const invalids=[{},[],{...data,other:true}];
+if(fixture)invalids.push({...data,demoName:123},{...data,demoName:"x".repeat(81)});
+else invalids.push({...data,vonDieuLe:"100"},{...data,nganhNghe:"INVALID"});
+for(const bad of invalids)await validate(bad,422);
 for(const state of ["DRAFT","RETIRED"]){
  const id=sql("select id from form_schemas where state='"+state+"' limit 1");assert.ok(id);await validate(data,409,id);
 }
 assert.equal((await call("/procedures/P02",200)).schemaId,null);
 await call("/procedures/UNKNOWN",404);await call("/procedures",401,undefined,staff);await call("/procedures",401,undefined,token,officer);
-assert.equal(before,counts());console.log("PASS P01 v6, schema, data types, select, unpublished, stale IDs, portal isolation and application table counts",before);
+assert.equal(before,counts());console.log("PASS "+code+" schema, valid/invalid data, unpublished, stale IDs, portal isolation and application table counts",before);

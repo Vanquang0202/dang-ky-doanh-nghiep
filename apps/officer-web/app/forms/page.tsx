@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { preinit } from "react-dom";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSession } from "../../../../libs/portal/session";
@@ -153,7 +154,8 @@ function Workspace({ token }: { token: string }) {
     setMessage("Đã lưu bản nháp thành công.");
   }
 
-  return <div className="manager"><link rel="stylesheet" href="/formio.css"/>
+  preinit("/formio.css", { as: "style" });
+  return <div className="manager">
 
     <h1>Quản lý biểu mẫu</h1>
     <label htmlFor="procedure">Thủ tục đăng ký doanh nghiệp</label>
