@@ -1,0 +1,14 @@
+**
+!package*.json
+!apps/
+!apps/*/
+!apps/*/app/
+!apps/*/app/**
+!apps/*/package.json
+!apps/*/tsconfig.json
+!apps/*/next.config.mjs
+!apps/*/postcss.config.mjs
+!libs/
+!libs/portal/
+!libs/portal/**
+!eslint.config.mjs
