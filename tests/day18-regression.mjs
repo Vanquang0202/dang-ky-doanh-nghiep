@@ -7,10 +7,12 @@ import http from "node:http";
 import assert from "node:assert/strict";
 
 const root=resolve("."), project="dkdn-regression-"+randomBytes(5).toString("hex");
+const formsOnly=process.argv.includes("--forms-only");
+const browserOnly=process.argv.includes("--browser-only");
 mkdirSync(".local",{recursive:true});
 const cwd=mkdtempSync(resolve(".local","regression-"));
-const env={...process.env,COMPOSE_PROJECT_NAME:project,COMPOSE_FILE:join(root,"compose.yaml"),UI_EVIDENCE:join(cwd,"screens")};
-mkdirSync(env.UI_EVIDENCE);
+const env={...process.env,COMPOSE_PROJECT_NAME:project,COMPOSE_FILE:join(root,"compose.yaml"),UI_EVIDENCE:join(root,".local","evidence","pr18",project)};
+mkdirSync(env.UI_EVIDENCE,{recursive:true});
 const file=join(cwd,".env");
 writeFileSync(file,readFileSync(".env.example","utf8").replace(/(_PORT=)\d+/g,"$10"));
 const compose=(args,output=false)=>execFileSync("docker",["compose",...args],{cwd,env,stdio:output?"pipe":"inherit",encoding:"utf8"});
@@ -38,14 +40,20 @@ try {
    assert.ok(ready,name+" readiness");
  }
  node("infra/demo.mjs","seed");
- node("tests/auth.mjs",project);
- node("tests/forms.mjs");
- node("tests/forms-browser.mjs","--publish");
- // P04 has just been published twice by the browser test, with its own temporary records.
- node("tests/citizen-form.mjs","--fixture");
- node("tests/browser.mjs");
- node("tests/publish.mjs");
- console.log("PASS isolated portal regression");
+ if (!formsOnly && !browserOnly) {
+   node("tests/auth.mjs",project);
+   node("tests/forms.mjs");
+ }
+ if (!browserOnly) node("tests/forms-browser.mjs","--publish");
+ if (browserOnly) node("tests/browser.mjs");
+ if (!formsOnly && !browserOnly) {
+   node("tests/citizen-browser.mjs");
+   // P04 has just been published twice by the browser test, with its own temporary records.
+   node("tests/citizen-form.mjs","--fixture");
+   node("tests/browser.mjs");
+   node("tests/publish.mjs");
+ }
+ console.log(formsOnly ? "PASS isolated Form.io Builder test" : browserOnly ? "PASS isolated portal browser test" : "PASS isolated portal regression");
 } finally {
  try {compose(["down","-v"])} finally {
    for(const name of [file,join(cwd,".local","demo.json")])try{unlinkSync(name)}catch(e){if(e.code!=="ENOENT")throw e}

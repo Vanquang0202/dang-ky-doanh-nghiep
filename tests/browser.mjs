@@ -29,9 +29,9 @@ try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 720 } });
     await page.goto(origin + "/login");
     await page.getByLabel("Tên đăng nhập").fill(user);
-    await page.getByLabel("Mật khẩu").fill(password);
+    await page.locator("#password").fill(password);
     await page.getByRole("button", { name: "Đăng nhập" }).click();
-    const error = page.locator("form p[role=alert]");
+    const error = page.locator("form [role=alert]");
     await error.waitFor();
     assert.match(await error.innerText(), /Tài khoản hoặc mật khẩu không đúng/);
     await page.locator("#login").fill("");
@@ -68,7 +68,7 @@ try {
     if (login === "dan01") await save(page, "01-citizen-login-success");
     if (login === "canbo01") {
       await save(page, "02-officer-login-success");
-      await page.getByText("Quản lý biểu mẫu", { exact: true }).click();
+      await page.locator("nav a[href='/forms']").filter({ visible: true }).first().click();
       await save(page, "03-form-manager-permission");
     }
     if (login === "canbo02") await save(page, "04-officer-without-form-manager");
