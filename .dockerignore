@@ -12,5 +12,10 @@
 !libs/portal/
 !libs/portal/**
 !eslint.config.mjs
-**/node_modules
 **/.next
+**/node_modules
+**/target
+**/*.tsbuildinfo
+**/next-env.d.ts
+**/.env*
+**/.local
