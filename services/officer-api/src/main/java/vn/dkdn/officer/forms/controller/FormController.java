@@ -49,6 +49,13 @@ public class FormController {
                 .eTag(Long.toString(result.version())).body(result);
     }
 
+    @PostMapping("/schemas/{id}/publish")
+    public ResponseEntity<Detail> publish(@PathVariable UUID id, @AuthenticationPrincipal(expression = "id") UUID user,
+            @RequestHeader(value = "If-Match", required = false) String match,
+            @RequestBody(required = false) String body) {
+        return response(service.publish(id, user, match, body));
+    }
+
     @PutMapping("/schemas/{id}")
     public ResponseEntity<Detail> save(@PathVariable UUID id, @RequestHeader(value = "If-Match", required = false) String match,
                                        @RequestBody(required = false) String body) {
