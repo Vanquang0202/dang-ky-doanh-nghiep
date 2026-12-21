@@ -6,14 +6,14 @@ Phase 3 đã có đăng nhập, phân quyền và trang thông tin tài khoản.
 
 ## Chạy local
 
-Dùng PowerShell tại thư mục gốc, Docker Desktop chạy Linux containers, Compose v2.38.1, JDK 21 và Maven 3.9.11. Hai web dùng npm workspaces, Node 20.18.1, Next.js 15.5.31 và React 19.2.9. Form.io JS 5.7.3 và React 6.2.2 đã có trong dependency, chưa tích hợp Builder hay Renderer.
+Dùng PowerShell tại thư mục gốc, Docker Desktop chạy Linux containers, Compose v2.38.1, JDK 21 và Maven 3.9.11. Node 20.18.1 dùng cho các tiện ích và lint; hai ứng dụng Next.js được bổ sung ở các task Frontend tiếp theo.
 
 Các lệnh dưới đây dành cho lần chạy đầu tiên. Docker Desktop cần được mở trước. Kiểm tra các cổng trong `.env.example` và đổi trong `.env` nếu trùng. Dùng PowerShell 7 và Microsoft Edge để chạy bộ test trên Windows.
 
 ```powershell
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 npm.cmd ci
-node infra/demo.mjs init
+npm.cmd run lint
 mvn.cmd -B -ntp verify
 docker compose up -d --build
 docker compose ps -a
@@ -39,14 +39,9 @@ Token nằm trong bộ nhớ trang trong 15 phút. Khi tải lại trang, đăng
 ## Build và test
 
 ```powershell
-npm.cmd run lint
-npm.cmd run typecheck
-npm.cmd run build
 Get-Content -Raw tests/schema.sql | docker compose exec -T postgres psql -X -U dkdn
-./tests/health.ps1
-node tests/auth.mjs
-node tests/browser.mjs
-./tests/storage.ps1
+./tests/health.ps1 $env:COMPOSE_PROJECT_NAME
+./tests/storage.ps1 $env:COMPOSE_PROJECT_NAME
 ```
 
 Maven verify kiểm tra health, bảo vệ endpoint và JWT. Script health gọi API và kiểm tra hai trang login. Chỉ chạy test trên môi trường demo. auth.mjs tạm khóa dan02 rồi mở lại trong finally. browser.mjs dùng Edge headless và ghi đè ảnh cùng tên trong [evidence ngày 17/12](docs/evidence/2026-12-17/README.md). Kiểm tra thay đổi trước khi đưa ảnh lên Git.

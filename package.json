@@ -1,0 +1,14 @@
+{
+  "name": "dkdn",
+  "private": true,
+  "scripts": {
+    "lint": "eslint . --max-warnings 0"
+  },
+  "devDependencies": {
+    "@next/eslint-plugin-next": "15.5.31",
+    "@typescript-eslint/parser": "8.46.4",
+    "bcryptjs": "3.0.2",
+    "eslint": "9.39.1",
+    "playwright": "1.56.1"
+  }
+}
