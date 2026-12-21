@@ -1,0 +1,154 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useSession } from "../../../../libs/portal/session";
+import type { Detail, Item, Revision } from "./types";
+
+
+import "./forms.css";
+
+
+function statusLabel(state: string) {
+  if (state === "PUBLISHED") return "Đang áp dụng";
+  if (state === "RETIRED") return "Ngừng áp dụng";
+  return "Bản nháp";
+}
+
+export default function FormsPage() {
+  const { session } = useSession();
+  if (!session) return null;
+  if (!session.user.roles.includes("FORM_MANAGER")) {
+    return <section><h1>Không có quyền truy cập</h1><Link href="/">Về tài khoản</Link></section>;
+  }
+  return <Workspace token={session.token}/>;
+}
+
+function Workspace({ token }: { token: string }) {
+  const { update } = useSession();
+  const [procedures, setProcedures] = useState<Item[]>([]);
+  const [types, setTypes] = useState<Item[]>([]);
+  const [search,setSearch] = useState("");
+  const [code, setCode] = useState("");
+  const [versions, setVersions] = useState<Revision[]>([]);
+  const [cursor, setCursor] = useState<number | null>(null);
+  const [detail, setDetail] = useState<Detail>();
+  const [published, setPublished] = useState<Revision | null>(null);
+  const [etag, setEtag] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const [step, setStep] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  const api = useCallback(async (path: string, method = "GET", body?: object, match?: string) => {
+    const headers = new Headers({ Authorization: "Bearer " + token, "Content-Type": "application/json" });
+    if (match) headers.set("If-Match", match);
+    const response = await fetch("/api/v1" + path, {
+      method, headers, cache: "no-store", body: body && JSON.stringify(body),
+    });
+    if (response.status === 401) update(null);
+    const data = await response.json();
+    if (!response.ok) throw Error(data.message || (response.status === 403
+      ? "Không có quyền truy cập." : "Không thể thực hiện yêu cầu. Vui lòng thử lại."));
+    return { data, tag: response.headers.get("etag") || "" };
+  }, [token, update]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([api("/procedures"), api("/document-types")]).then(([p, t]) => {
+      if (active) { setProcedures(p.data.items); setTypes(t.data.items); }
+    }).catch(() => { if (active) setError("Không tải được danh mục."); });
+    return () => { active = false; };
+  }, [api]);
+
+  async function run(task: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try { await task(); }
+    catch (e) { setError(e instanceof Error && !(e instanceof TypeError) ? e.message : "Không kết nối được máy chủ."); }
+    finally { setBusy(false); }
+  }
+
+  useEffect(() => {
+    if (!dirty) return;
+    const unload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    const leave = (e: MouseEvent) => {
+      const link = (e.target as HTMLElement).closest("a[href]");
+      const logout = (e.target as HTMLElement).closest(".dk-topbar-logout,.dk-sidebar-logout");
+      if ((!link || link.getAttribute("href")?.startsWith("#")) && !logout) return;
+      if (!discard()) { e.preventDefault(); e.stopPropagation(); }
+    };
+    window.addEventListener("beforeunload", unload);
+    document.addEventListener("click", leave, true);
+    return () => { window.removeEventListener("beforeunload", unload); document.removeEventListener("click", leave, true); };
+  }, [dirty]);
+
+  function discard() {
+    if (dirty && !window.confirm("Bạn có thay đổi chưa lưu. Bạn có muốn rời khỏi trang không?")) return false;
+    setDirty(false);
+    return true;
+  }
+
+  async function list(value: string, next?: number) {
+    const { data } = await api("/procedures/" + value + "/schemas" + (next ? "?cursor=" + next : ""));
+    setCode(value);
+    setPublished(data.published);
+    setVersions(prev => next ? [...prev, ...data.items] : data.items);
+    setCursor(data.nextCursor);
+    setDetail(undefined);
+    setDirty(false);
+  }
+
+  function open(data: Detail, tag: string) {
+    if (data.state === "PUBLISHED") setPublished(data);
+    setDetail(data);
+    setEtag(tag);
+    setDirty(false);
+    setStep(data.state === "DRAFT" ? 0 : 3);
+  }
+
+  async function create(cloneFromId?: string) {
+    const { data, tag } = await api("/procedures/" + code + "/schemas", "POST", { cloneFromId });
+    open(data, tag);
+    setMessage("Đã tạo bản nháp số " + data.revisionNo + ".");
+  }
+
+  return <div className="manager">
+
+    <h1>Quản lý biểu mẫu</h1>
+    <label htmlFor="procedure">Thủ tục đăng ký doanh nghiệp</label>
+    <input aria-label="Tìm thủ tục" type="search" placeholder="Tìm theo mã hoặc tên thủ tục" value={search} onChange={e=>setSearch(e.target.value)}/>
+    <select id="procedure" value={code} disabled={busy} onChange={e => {
+      const selected = e.target.value;
+      if (discard()) run(() => list(selected));
+    }}>
+      <option value="" disabled>Chọn thủ tục</option>
+      {procedures.filter(p=>p.code===code || (p.code+" "+p.name).toLocaleLowerCase("vi").includes(search.trim().toLocaleLowerCase("vi"))).map(p => <option key={p.id} value={p.code}>{p.code} · {p.name}</option>)}
+    </select>
+    {error && <p role="alert">{error}</p>}
+    <p role="status">{busy ? "Đang xử lý…" : message}</p>
+    {code && !detail && <>
+      <div className="toolbar"><h2>Danh sách phiên bản</h2>
+        <button className="primary" disabled={busy} onClick={() => run(() => create())}>Tạo bản nháp</button></div>
+      <table className="versions"><thead><tr>
+        <th>Phiên bản</th><th>Trạng thái</th><th>Lần cập nhật</th><th>Thao tác</th>
+      </tr></thead><tbody>
+        {versions.map(v => <tr key={v.id}><td>{v.revisionNo}</td>
+          <td className={v.state}>{statusLabel(v.state)}</td>
+          <td>{v.version}</td><td>
+            <button disabled={busy} onClick={() => run(async () => {
+              const result = await api("/schemas/" + v.id);
+              open(result.data, result.tag);
+            })}>{v.state === "DRAFT" ? "Chỉnh sửa" : "Xem chi tiết"}</button>
+            <button disabled={busy} onClick={() => run(() => create(v.id))}>Sao chép</button>
+          </td></tr>)}
+        {!versions.length && <tr><td colSpan={4}>Chưa có phiên bản.</td></tr>}
+      </tbody></table>
+      {cursor && <button disabled={busy} onClick={() => run(() => list(code, cursor))}>Xem thêm</button>}
+    </>}
+    {detail && <><h2>Phiên bản {detail.revisionNo} · {statusLabel(detail.state)}</h2>
+      <button onClick={()=>run(()=>list(code))}>Về danh sách</button></>}
+  </div>;
+}
