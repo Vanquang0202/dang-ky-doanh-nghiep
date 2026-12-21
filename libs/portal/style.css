@@ -711,6 +711,340 @@ summary {
 }
 
 /* ========================================
+   CITIZEN HOMEPAGE
+   ======================================== */
+
+.dk-public .dk-hero {
+    padding: 42px;
+    border: 1px solid #dce8f0;
+    border-radius: 14px;
+    background: linear-gradient(120deg, #e4eff6, #f7fafc);
+}
+
+.dk-public .dk-hero h1 {
+    margin: 0 0 12px;
+    color: #12354c;
+    font-size: clamp(25px, 3vw, 36px);
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.dk-public .dk-hero p {
+    margin: 0 0 26px;
+    color: #52697b;
+    font-size: 15px;
+}
+
+.dk-public .dk-search {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: min(100%, 650px);
+    padding: 0 16px;
+    border: 1px solid #ccdbe5;
+    border-radius: 9px;
+    background: #ffffff;
+    color: #64748b;
+}
+
+.dk-public .dk-search:focus-within {
+    border-color: #176b91;
+    box-shadow: 0 0 0 3px #176b9115;
+}
+
+.dk-public .dk-search input {
+    width: 100%;
+    height: 52px;
+    margin: 0;
+    padding: 10px 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    font-size: 15px;
+}
+
+.dk-public .dk-content-block {
+    margin-top: 34px;
+    scroll-margin-top: 20px;
+}
+
+.dk-public .dk-count {
+    padding: 6px 12px;
+    border: 1px solid #dbe5ed;
+    border-radius: 6px;
+    background: #ffffff;
+    color: #64748b;
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+.dk-public .dk-filter-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 9px;
+    margin-bottom: 22px;
+}
+
+.dk-public .dk-filter-tabs button {
+    width: auto;
+    margin: 0;
+    padding: 9px 16px;
+    border: 1px solid #dbe5ed;
+    border-radius: 7px;
+    background: #ffffff;
+    color: #52697b;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.dk-public .dk-filter-tabs button.is-active {
+    border-color: var(--dk-primary);
+    background: var(--dk-primary);
+    color: #ffffff;
+}
+
+.dk-public .dk-procedure-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+}
+
+.dk-public .dk-procedure-card {
+    display: flex;
+    flex-direction: column;
+    min-height: 210px;
+    padding: 22px;
+    border: 1px solid var(--dk-border);
+    border-radius: 11px;
+    background: #ffffff;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.dk-public .dk-procedure-card:hover {
+    border-color: #9dbfd3;
+    box-shadow: 0 5px 20px #12354c0b;
+}
+
+.dk-public .dk-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 17px;
+}
+
+.dk-public .dk-code {
+    padding: 4px 9px;
+    border-radius: 5px;
+    background: #f0f4f8;
+    color: #52697b;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.dk-public .dk-category {
+    margin-bottom: 7px;
+    color: var(--dk-primary);
+    font-size: 12px;
+}
+
+.dk-public .dk-procedure-card h3 {
+    margin: 0 0 20px;
+    color: var(--dk-text);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.6;
+}
+
+.dk-public .dk-card-footer {
+    margin-top: auto;
+    padding-top: 14px;
+    border-top: 1px solid #e9eef2;
+    color: #64748b;
+    font-size: 12px;
+}
+
+.dk-shell .dk-empty {
+    padding: 36px 24px;
+    border: 1px solid var(--dk-border);
+    border-radius: 10px;
+    background: #ffffff;
+    text-align: center;
+    color: var(--dk-muted);
+}
+
+.dk-shell .dk-empty>svg {
+    width: 32px;
+    height: 32px;
+    margin-bottom: 14px;
+    color: #94a3b8;
+}
+
+.dk-shell .dk-empty h3 {
+    margin: 0 0 8px;
+    font-size: 16px;
+    color: var(--dk-text);
+}
+
+.dk-shell .dk-empty p {
+    margin: 0;
+    font-size: 14px;
+}
+
+.dk-shell .dk-empty button {
+    width: auto;
+    margin-top: 18px;
+    padding: 9px 18px;
+    border-radius: 7px;
+    font-size: 13px;
+}
+
+/* ========================================
+   STAFF DASHBOARD
+   ======================================== */
+
+.dk-staff .dk-dashboard-heading {
+    margin-bottom: 32px;
+}
+
+.dk-staff .dk-dashboard-heading h1 {
+    margin: 0 0 8px;
+    color: var(--dk-text);
+    font-size: 28px;
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+.dk-staff .dk-dashboard-heading p {
+    margin: 0;
+    color: var(--dk-muted);
+    font-size: 14px;
+}
+
+.dk-staff .dk-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.dk-staff .dk-stat-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 20px;
+    border: 1px solid var(--dk-border);
+    border-radius: 10px;
+    background: #ffffff;
+}
+
+.dk-staff .dk-stat-icon {
+    display: grid;
+    place-items: center;
+    width: 39px;
+    height: 39px;
+    margin-bottom: 4px;
+    border-radius: 8px;
+}
+
+.dk-staff .dk-stat-icon.blue {
+    background: #e8f1fb;
+    color: #2563a8;
+}
+
+.dk-staff .dk-stat-icon.orange {
+    background: #fff2df;
+    color: #b7791f;
+}
+
+.dk-staff .dk-stat-icon.purple {
+    background: #f1eafa;
+    color: #8056b1;
+}
+
+.dk-staff .dk-stat-icon.green {
+    background: #e7f5ed;
+    color: #278254;
+}
+
+.dk-staff .dk-stat-card>span {
+    color: #52697b;
+    font-size: 13px;
+}
+
+.dk-staff .dk-stat-card>b {
+    color: var(--dk-text);
+    font-size: 30px;
+    line-height: 1.3;
+}
+
+.dk-staff .dk-stat-card>small {
+    color: #8291a2;
+    font-size: 11px;
+}
+
+.dk-staff .dk-feature-heading {
+    margin-top: 34px;
+}
+
+.dk-staff .dk-feature-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+}
+
+.dk-staff .dk-feature-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 24px;
+    border: 1px solid var(--dk-border);
+    border-radius: 11px;
+    background: #ffffff;
+}
+
+.dk-staff .dk-feature-card h3 {
+    margin: 18px 0 10px;
+    color: var(--dk-text);
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.dk-staff .dk-feature-card p {
+    margin: 0 0 24px;
+    color: var(--dk-muted);
+    font-size: 14px;
+    line-height: 1.7;
+}
+
+.dk-shell .dk-primary-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: auto;
+    padding: 10px 16px;
+    border-radius: 7px;
+    background: var(--dk-primary);
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.dk-shell .dk-primary-link:hover {
+    background: #125675;
+    color: #ffffff;
+}
+
+.dk-shell .dk-coming-soon {
+    margin-top: auto;
+    padding: 8px 12px;
+    border-radius: 6px;
+    background: #f0f2f5;
+    color: #64748b;
+    font-size: 12px;
+}
+
+/* ========================================
    ACCOUNT PAGE
    ======================================== */
 

@@ -242,6 +242,156 @@ export function Portal({
   );
 }
 
+export function CitizenCatalog() {
+  const { session } = useSession();
+  const [query, setQuery] = useState("");
+  const [group, setGroup] = useState("all");
+
+  const [catalog,setCatalog] = useState<{code:string;name:string;group:string;icon:string}[]>([]);
+  const [notice,setNotice] = useState("Đang tải thủ tục…");
+  const token=session?.token;
+  useEffect(()=>{
+    if (!token) return;
+    const controller=new AbortController();
+    fetch("/api/v1/procedures",{headers:{Authorization:"Bearer "+token},signal:controller.signal}).then(async r=>{
+      if(!r.ok) throw Error();
+      const {items}=await r.json();
+      setCatalog(items.map((p:{code:string;name:string})=>({...p,group:p.name.includes("thành lập")?"Thành lập doanh nghiệp":p.name.includes("thay đổi")?"Thay đổi đăng ký":"Thủ tục khác",icon:"file"})));
+      setNotice("");
+    }).catch(()=>{if(!controller.signal.aborted)setNotice("Không tải được danh mục thủ tục.");});
+    return ()=>controller.abort();
+  },[token]);
+  const items = catalog.filter((item) => {
+    const matchesQuery = normalize(
+      item.code + " " + item.name
+    ).includes(normalize(query.trim()));
+
+    return matchesQuery &&
+      (group === "all" || item.group === group);
+  });
+
+  if (!session) return null;
+
+  return (
+    <div className="dk-citizen-home">
+      <div className="dk-hero">
+        <div className="dk-eyebrow">
+          DỊCH VỤ ĐĂNG KÝ TRỰC TUYẾN
+        </div>
+
+        <h1>Cổng đăng ký doanh nghiệp</h1>
+
+        <p>
+          Tra cứu thủ tục, chuẩn bị hồ sơ và theo dõi
+          kết quả đăng ký doanh nghiệp trực tuyến.
+        </p>
+
+        <div className="dk-search">
+          <Icon name="search" />
+
+          <input
+            id="search"
+            type="search"
+            aria-label="Tìm theo tên hoặc mã thủ tục"
+            placeholder="Nhập tên hoặc mã thủ tục..."
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </div>
+      </div>
+
+      <div id="procedures" className="dk-content-block">
+        <div className="dk-section-heading">
+          <div>
+            <h2>Thủ tục đăng ký doanh nghiệp</h2>
+            <p>Tra cứu danh mục thủ tục theo nhu cầu của bạn.</p>
+          </div>
+
+          <span className="dk-count">
+            {items.length} thủ tục
+          </span>
+        </div>
+
+        <div className="dk-filter-tabs">
+          {[
+            ["all", "Tất cả thủ tục"],
+            ["Thành lập doanh nghiệp", "Thành lập doanh nghiệp"],
+            ["Thay đổi đăng ký", "Thay đổi đăng ký"],
+          ].map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={group === value ? "is-active" : ""}
+              aria-pressed={group === value}
+              onClick={() => setGroup(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="dk-procedure-grid">
+          {items.map((item) => (
+            <article className="dk-procedure-card" key={item.code}>
+              <div className="dk-card-top">
+                <div className="dk-card-icon">
+                  <Icon name={item.icon} />
+                </div>
+
+                <span className="dk-code">{item.code}</span>
+              </div>
+
+              <span className="dk-category">{item.group}</span>
+
+              <h3>{item.name}</h3>
+
+              <div className="dk-card-footer">
+                <span>{item.code}</span>
+              </div>
+            </article>
+          ))}
+        </div>
+
+        {notice && <p role="status">{notice}</p>}
+        {!notice && !items.length && (
+          <div className="dk-empty">
+            <Icon name="search" />
+            <h3>Không tìm thấy thủ tục phù hợp.</h3>
+            <p>Vui lòng thử từ khóa hoặc nhóm thủ tục khác.</p>
+
+            <button
+              onClick={() => {
+                setQuery("");
+                setGroup("all");
+              }}
+            >
+              Xóa bộ lọc
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div id="records" className="dk-content-block">
+        <div className="dk-section-heading">
+          <div>
+            <h2>Hồ sơ của tôi</h2>
+            <p>Theo dõi tiến độ và kết quả giải quyết hồ sơ.</p>
+          </div>
+        </div>
+
+        <div className="dk-empty">
+          <Icon name="folder" />
+          <h3>Chức năng đang được phát triển</h3>
+          <p>
+            Bạn sẽ có thể nộp và theo dõi hồ sơ
+            tại đây khi chức năng được hoàn thiện.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function OfficerDashboard() {
   const { session } = useSession();
 
