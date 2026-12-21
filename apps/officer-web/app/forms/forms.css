@@ -1,4 +1,306 @@
-.manager {color:#203449;font:15px/1.5 Arial,sans-serif;min-width:0}
+/* Form Builder */
+
+.manager .fb-builder {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  margin: 16px 0;
+}
+
+.manager .fb-palette {
+  position: sticky;
+  top: 16px;
+  background: #fff;
+  border: 1px solid #d5dfe8;
+  border-radius: 8px;
+  padding: 14px;
+}
+
+.manager .fb-palette h3,
+.manager .fb-canvas h3 {
+  margin: 0;
+  color: #203349;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.manager .fb-palette p {
+  margin: 8px 0 14px;
+  color: #68798a;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.manager .fb-palette-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  margin-bottom: 8px;
+  border: 1px solid #d5dfe8;
+  border-radius: 5px;
+  background: #f8fafc;
+  color: #254b6c;
+  text-align: left;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.manager .fb-palette-item:hover {
+  background: #edf4fa;
+  border-color: #7298ba;
+}
+
+.manager .fb-symbol {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  border-radius: 5px;
+  background: #eaf1f7;
+  color: #24577f;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.manager .fb-plus {
+  margin-left: auto;
+  font-size: 18px;
+  color: #426d91;
+}
+
+.manager .fb-hint {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #e0e7ee;
+  color: #68798a;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.manager .fb-canvas {
+  min-width: 0;
+  background: #fff;
+  border: 1px solid #d5dfe8;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.manager .fb-canvas-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  background: #f8fafc;
+  border-bottom: 1px solid #d5dfe8;
+}
+
+.manager .fb-canvas-header span {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.manager .fb-field-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 65vh;
+  min-height: 180px;
+  overflow-y: auto;
+  padding: 12px;
+  scrollbar-width: thin;
+}
+
+.manager .fb-field {
+  min-width: 0;
+  border: 1px solid #dce4eb;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.manager .fb-field-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 58px;
+  padding: 8px 10px;
+}
+
+.manager .fb-field:hover {
+  border-color: #a5bbce;
+}
+
+.manager .fb-order {
+  flex: 0 0 18px;
+  color: #8291a1;
+  font-size: 12px;
+  text-align: center;
+}
+
+.manager .fb-field-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.manager .fb-field-label {
+  color: #203349;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.manager .fb-field-meta {
+  margin-top: 3px;
+  color: #788899;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.manager .fb-required {
+  color: #c0392b;
+}
+
+.manager .fb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.manager .fb-actions button {
+  min-width: 28px;
+  min-height: 29px;
+  padding: 4px 7px;
+  border: 1px solid #d4dee7;
+  border-radius: 4px;
+  background: #fff;
+  color: #365c7b;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.manager .fb-actions button:hover:not(:disabled) {
+  background: #edf4fa;
+  border-color: #9bb4c9;
+}
+
+.manager .fb-actions button:disabled {
+  opacity: .35;
+  cursor: not-allowed;
+}
+
+.manager .fb-actions .fb-delete {
+  color: #b33c35;
+}
+
+.manager .fb-actions .fb-delete:hover {
+  background: #fff1f0;
+  border-color: #e6b3af;
+}
+
+.manager .fb-grid-field {
+  border-color: #a9bfd2;
+}
+
+.manager .fb-grid-field>.fb-field-row {
+  background: #edf4fa;
+  border-radius: 5px 5px 0 0;
+}
+
+.manager .fb-children {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  background: #f8fafc;
+  border-top: 1px solid #dce4eb;
+}
+
+.manager .fb-children .fb-field-row {
+  min-height: 48px;
+}
+
+.manager .fb-child-add {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+}
+
+.manager .fb-child-add span {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.manager .fb-child-add button {
+  padding: 5px 9px;
+  border: 1px dashed #91aec5;
+  border-radius: 4px;
+  background: #fff;
+  color: #24577f;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.manager .fb-child-add button:hover {
+  background: #eaf2f9;
+}
+
+.manager .fb-empty {
+  padding: 20px 10px;
+  margin: 0;
+  color: #788899;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.manager .fb-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 14px;
+}
+
+@media (max-width: 900px) {
+  .manager .fb-builder {
+    grid-template-columns: 155px minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .manager .fb-field-row {
+    flex-wrap: wrap;
+  }
+
+  .manager .fb-actions {
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 650px) {
+  .manager .fb-builder {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .manager .fb-palette {
+    position: static;
+  }
+
+  .manager .fb-field-list {
+    max-height: 60vh;
+  }
+
+  .manager .fb-field-info {
+    flex-basis: 60%;
+  }
+}.manager {color:#203449;font:15px/1.5 Arial,sans-serif;min-width:0}
 .manager h1 {font-size:24px;margin:0 0 18px}.manager h2,.manager legend {font-size:17px;font-weight:600}
 .manager button {width:auto;flex:none;min-height:34px;border:1px solid #b6c7d6;background:white;color:#164b75;padding:6px 12px;margin:0;font:600 14px/1.3 Arial,sans-serif}
 .manager button.primary,.manager nav button[aria-current=step] {background:#174c78;color:white;border-color:#174c78}
@@ -19,3 +321,19 @@
 .manager dialog{max-width:min(520px,94vw);border:1px solid #bdcbd6;border-radius:7px;padding:24px}.manager dialog::backdrop{background:#20344966}
 .manager .fb-palette{top:64px}.manager .toolbar:empty,.manager p:empty{display:none}
 .manager .native-order .component-settings-button:not([ref=moveComponent]),.manager .native-order .builder-sidebar {display:none}.manager .native-order .formarea{width:100%;max-width:none}
+
+.manager .document-panel {max-width: 820px}
+.manager .document-panel .toolbar {justify-content: space-between}
+.manager .document-line {padding: 16px; margin-bottom: 14px; background: white; border: 1px solid #d5dfe8; border-radius: 6px}
+.manager .document-heading {display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px}
+.manager .document-heading strong {font-size: 15px; text-transform: none}
+.manager .document-heading .remove {min-height: 28px; padding: 4px 9px; font-size: 13px; color: #963735; border-color: #e4c8c7; background: #fffafa}
+.manager .document-line .pair {grid-template-columns: repeat(2,minmax(0,1fr))}
+.manager .document-line .limits {grid-template-columns: repeat(3,minmax(0,1fr)); margin-top: 10px}
+.manager .document-line label,.manager .document-line legend {font-size: 14px; font-weight: 600}
+.manager .document-line :is(input:not([type=checkbox]),select,textarea) {font-weight: 400; margin: 4px 0 0}
+.manager .document-line .format-options {grid-column: 1/-1; margin: 0}
+.manager .format-options label {display: inline-flex; align-items: center; gap: 6px; margin: 4px 20px 0 0; font-weight: 400}
+@media (max-width: 640px) {
+  .manager .document-line :is(.pair,.limits) {grid-template-columns: 1fr}
+}

@@ -1,13 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSession } from "../../../../libs/portal/session";
+
 import type { Detail, Item, Revision } from "./types";
 
 
 import "./forms.css";
 
+const Builder = dynamic(() => import("./Builder"), { ssr: false });
 
 function statusLabel(state: string) {
   if (state === "PUBLISHED") return "Đang áp dụng";
@@ -34,9 +37,12 @@ function Workspace({ token }: { token: string }) {
   const [cursor, setCursor] = useState<number | null>(null);
   const [detail, setDetail] = useState<Detail>();
   const [published, setPublished] = useState<Revision | null>(null);
+  const confirmPublish = useRef<HTMLDialogElement>(null);
+  const readonly = detail?.state !== "DRAFT";
   const [etag, setEtag] = useState("");
   const [dirty, setDirty] = useState(false);
   const [step, setStep] = useState(0);
+  const preview = step === 3 || (readonly && step === 1);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -87,7 +93,6 @@ function Workspace({ token }: { token: string }) {
 
   function discard() {
     if (dirty && !window.confirm("Bạn có thay đổi chưa lưu. Bạn có muốn rời khỏi trang không?")) return false;
-    setDirty(false);
     return true;
   }
 
@@ -115,7 +120,31 @@ function Workspace({ token }: { token: string }) {
     setMessage("Đã tạo bản nháp số " + data.revisionNo + ".");
   }
 
-  return <div className="manager">
+  function edit(patch: Partial<Detail>) {
+    setDetail(prev => prev && { ...prev, ...patch });
+    setDirty(true);
+    setMessage("");
+    setError("");
+  }
+
+  async function save() {
+    if (!detail || !etag) throw Error("Thiếu phiên bản cập nhật. Hãy mở lại bản nháp.");
+    const documents = detail.documents.map(doc => {
+      let conditionJson = doc.conditionJson;
+      if (typeof conditionJson === "string") {
+        try { conditionJson = JSON.parse(conditionJson); }
+        catch { throw Error("Điều kiện giấy tờ sai định dạng JSON."); }
+      }
+      return { ...doc, conditionJson, allowedFormats: doc.allowedFormats.map(x => x.trim()) };
+    });
+    const { data, tag } = await api("/schemas/" + detail.id, "PUT",
+      { schemaJson: detail.schemaJson, documents, sourceRef: detail.sourceRef }, etag);
+    open(data, tag);
+    setStep(step);
+    setMessage("Đã lưu bản nháp thành công.");
+  }
+
+  return <div className="manager"><link rel="stylesheet" href="/formio.css"/>
 
     <h1>Quản lý biểu mẫu</h1>
     <label htmlFor="procedure">Thủ tục đăng ký doanh nghiệp</label>
@@ -148,7 +177,28 @@ function Workspace({ token }: { token: string }) {
       </tbody></table>
       {cursor && <button disabled={busy} onClick={() => run(() => list(code, cursor))}>Xem thêm</button>}
     </>}
-    {detail && <><h2>Phiên bản {detail.revisionNo} · {statusLabel(detail.state)}</h2>
-      <button onClick={()=>run(()=>list(code))}>Về danh sách</button></>}
+    {detail && <div className="revision-editor" key={detail.id}>
+      <div className="toolbar">
+        <button disabled={busy} onClick={() => discard() && run(() => list(code))}>Về danh sách</button>
+        <h2>Phiên bản {detail.revisionNo} · {statusLabel(detail.state)}{dirty && " · Chưa lưu"}</h2>
+        {readonly && <button disabled={busy} onClick={() => run(() => create(detail.id))}>Sao chép thành bản nháp</button>}
+        {detail.state === "DRAFT" && <>
+
+          <button disabled={busy} onClick={() => run(save)}>Lưu bản nháp</button>
+
+        </>}
+      </div>
+      {!readonly && <p>{busy ? "Đang xử lý yêu cầu." : dirty ? "Lưu thay đổi trước khi phát hành." : !detail.schemaJson.components.length ? "Thêm và lưu ít nhất một trường trước khi phát hành." : !etag ? "Mở lại phiên bản để phát hành." : ""}</p>}      <nav className="toolbar" aria-label="Các bước cấu hình">{["Thông tin chung","Thiết kế biểu mẫu","Giấy tờ cần nộp","Xem trước"].map((name,index)=><button key={name} className={step === index ? "primary" : undefined} aria-current={step === index ? "step" : undefined} onClick={()=>setStep(index)}>{index+1}. {name}</button>)}</nav>
+      <fieldset hidden={step !== 0} disabled={busy || readonly}>
+        <legend>1. Thông tin chung</legend><label>Căn cứ biểu mẫu<input value={detail.sourceRef} onChange={e => edit({ sourceRef: e.target.value })}/></label>
+      </fieldset>
+      {(step === 1 || step === 3) && <><h2>{step === 3 ? "4. Xem trước và phát hành" : "2. Thiết kế biểu mẫu"}</h2>{!preview && <p>Chọn loại trường để thêm. Dùng nút Sửa trên từng dòng để cấu hình nhãn, mã và giới hạn.</p>}
+      <div inert={busy || readonly}>
+        <Builder schema={detail.schemaJson} preview={preview} change={schemaJson => edit({ schemaJson })}/>
+      </div></>}
+      <fieldset aria-label="Giấy tờ cần nộp" hidden={step !== 2} disabled={busy || readonly}>
+        <p>{detail.documents.length} loại giấy tờ đã cấu hình.</p>
+      </fieldset>
+    </div>}
   </div>;
 }
