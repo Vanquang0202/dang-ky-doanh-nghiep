@@ -5,8 +5,8 @@
     "apps/*"
   ],
   "scripts": {
-    "lint": "eslint apps/citizen-web libs/portal --max-warnings 0",
-    "typecheck": "tsc --noEmit -p apps/citizen-web/tsconfig.json",
+    "lint": "eslint apps/citizen-web apps/officer-web libs/portal --max-warnings 0",
+    "typecheck": "tsc --noEmit -p apps/citizen-web/tsconfig.json && tsc --noEmit -p apps/officer-web/tsconfig.json",
     "build": "npm run build --workspaces"
   },
   "devDependencies": {
