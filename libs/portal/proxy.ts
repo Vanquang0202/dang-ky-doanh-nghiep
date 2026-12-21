@@ -1,24 +1,37 @@
 import { NextRequest } from "next/server";
 
-export async function proxy(request: NextRequest) {
+export function proxy(request: NextRequest) {
+  return forward(request, false);
+}
+
+export async function forward(request: NextRequest, forms: boolean) {
   const path = request.nextUrl.pathname;
   const login = path === "/api/v1/auth/login" && request.method === "POST";
   const me = path === "/api/v1/me" && request.method === "GET";
-  if (!login && !me) return new Response(null, { status: 404 });
+  if (!login && !me && !forms) return new Response(null, { status: 404 });
+  const headers = new Headers();
+  if (!login) headers.set("Authorization", request.headers.get("Authorization") ?? "");
+  if (request.method !== "GET") headers.set("Content-Type", "application/json");
+  const match = request.headers.get("If-Match");
+  if (forms && match) headers.set("If-Match", match);
 
   try {
-    const response = await fetch(process.env.API_URL + path, {
+    const response = await fetch(process.env.API_URL + path + (forms ? request.nextUrl.search : ""), {
       method: request.method,
-      headers: login ? { "Content-Type": "application/json" }
-        : { Authorization: request.headers.get("Authorization") ?? "" },
-      body: login ? await request.text() : undefined,
+      headers,
+      body: request.method === "GET" ? undefined : await request.text(),
       cache: "no-store",
       redirect: "error",
       signal: AbortSignal.timeout(8000),
     });
+    const output = new Headers({ "Content-Type": "application/json", "Cache-Control": "no-store" });
+    for (const name of ["etag", "location"]) {
+      const value = response.headers.get(name);
+      if (value) output.set(name, value);
+    }
     return new Response(response.body, {
       status: response.status,
-      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+      headers: output,
     });
   } catch {
     return Response.json({ code: "API_UNAVAILABLE" }, { status: 503 });

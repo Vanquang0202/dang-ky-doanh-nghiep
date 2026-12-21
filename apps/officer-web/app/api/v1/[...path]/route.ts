@@ -1,1 +1,14 @@
-export { proxy as GET, proxy as POST } from "../../../../../../libs/portal/proxy";
+import { NextRequest } from "next/server";
+import { forward } from "../../../../../../libs/portal/proxy";
+
+function handler(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+  const list = /^\/api\/v1\/(procedures|document-types)$/.test(path);
+  const revisions = /^\/api\/v1\/procedures\/P0[1-5]\/schemas$/.test(path);
+  const detail = /^\/api\/v1\/schemas\/[a-f0-9-]{36}$/.test(path);
+  const publish = /^\/api\/v1\/schemas\/[a-f0-9-]{36}\/publish$/.test(path);
+  return forward(request, (request.method === "GET" && (list || revisions || detail))
+    || (request.method === "POST" && (revisions || publish)) || (request.method === "PUT" && detail));
+}
+
+export { handler as GET, handler as POST, handler as PUT };
