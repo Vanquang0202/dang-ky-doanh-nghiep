@@ -79,6 +79,24 @@ public class FormService {
         return repo.find(id, false);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Detail publish(UUID id, UUID user, String match, String body) {
+        requireMatch(match);
+        Publish request = parse(body, Publish.class);
+        UUID procedure = repo.lockForPublication(id);
+        Detail draft = repo.find(id, false);
+        if (!procedure.equals(draft.procedureId())) throw stale();
+        checkDraft(draft, match);
+        Revision current = repo.current(procedure);
+        if (!java.util.Objects.equals(request.expectedPublishedId(), current == null ? null : current.id()))
+            throw new FormException(409, "PUBLISHED_CHANGED",
+                    "Phiên bản đang áp dụng đã thay đổi. Tải lại danh sách và kiểm tra trước khi phát hành.");
+        validator.validateForPublish(draft, repo.types());
+        if (current != null && repo.retire(current) != 1) throw stale();
+        if (repo.publish(draft, user) != 1) throw stale();
+        return repo.find(id, false);
+    }
+
     private void requireMatch(String match) {
         if (match == null) throw new FormException(428, "IF_MATCH_REQUIRED", "Thiếu If-Match.");
         if (!match.matches("\"[0-9]+\"")) throw new FormException(400, "INVALID_ETAG", "If-Match không hợp lệ.");

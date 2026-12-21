@@ -52,6 +52,34 @@ public class FormRepository {
                 """).param(procedure).query(Revision.class).optional().orElse(null);
     }
 
+    public UUID lockForPublication(UUID id) {
+        UUID procedure = db.sql("""
+                SELECT public.lock_form_procedure(p.code)
+                FROM procedures p JOIN form_schemas s ON p.id=s.procedure_id
+                WHERE s.id=? AND p.active
+                """).param(id).query(UUID.class).optional().orElseThrow(FormException::missing);
+        db.sql("""
+                SELECT id FROM form_schemas WHERE procedure_id=? AND (id=? OR state='PUBLISHED')
+                ORDER BY id FOR UPDATE
+                """).params(procedure, id).query(UUID.class).list();
+        return procedure;
+    }
+
+    public int retire(Revision current) {
+        return db.sql("""
+                UPDATE form_schemas SET state='RETIRED', retired_at=clock_timestamp(), version=version+1
+                WHERE id=? AND state='PUBLISHED' AND version=?
+                """).params(current.id(), current.version()).update();
+    }
+
+    public int publish(Detail draft, UUID user) {
+        return db.sql("""
+                UPDATE form_schemas SET state='PUBLISHED', published_at=clock_timestamp(),
+                    published_by=?, version=version+1
+                WHERE id=? AND state='DRAFT' AND version=?
+                """).params(user, draft.id(), draft.version()).update();
+    }
+
     public Detail find(UUID id, boolean lock) {
         var row = db.sql("""
                 SELECT id,procedure_id,revision_no,state,version,schema_json,source_ref

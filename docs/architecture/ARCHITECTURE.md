@@ -37,6 +37,10 @@ Nếu migration lỗi, dừng Backend, sửa bằng migration kế tiếp khi đ
 
 ## Form.io và Versioning
 
+Web cán bộ dùng Form.io JS cài trong project. Trang /forms tải Builder và preview trên trình duyệt sau khi kiểm tra role. Proxy của officer-web chuyển tiếp API bản nháp và phát hành, gồm If-Match và ETag. V5 thêm hai loại giấy tờ giả và hàm khóa procedure để cấp revision_no mà không cấp UPDATE danh mục cho officer_api. Không có mẫu chính thức trong migration.
+
+Khi phát hành, Officer API khóa thủ tục trước rồi khóa bản nháp và bản đang áp dụng theo thứ tự UUID. Sau khi lấy khóa, Service đọc lại version, trạng thái và ID bản hiện hành, kiểm tra trường và giấy tờ. Hai lệnh đổi trạng thái dùng chung Transaction. Nếu lệnh thứ hai thất bại, bản cũ vẫn được áp dụng.
+
 Ví dụ, P02 có danh sách thành viên. Builder cho phép cán bộ cấu hình danh sách dạng datagrid. Renderer hiển thị từng dòng cho người dân nhập. Nếu người dùng gửi thẳng request có một dòng sai kiểu dữ liệu, Backend vẫn phải phát hiện được lỗi dù request bỏ qua Renderer.
 
 Lưu JSON Form.io và cấu hình tài liệu trong cùng phiên bản. Builder chỉ cho component đã kiểm thử gồm đúng textfield, number, select tĩnh và datagrid một cấp. Chặn script, HTML tùy ý, custom validation JS, URL ngoài, khóa trùng hoặc nguy hiểm và độ sâu vượt giới hạn cấu hình. Tệp do API riêng quản lý.
