@@ -52,6 +52,21 @@ services:
     volumes:
       - ./.local:/work
 
+  citizen-api:
+    image: eclipse-temurin:21-jre
+    command: ["java", "-Xmx256m", "-jar", "/app.jar"]
+    volumes:
+      - ./services/citizen-api/target/citizen-api.jar:/app.jar:ro
+    ports: ["127.0.0.1:${CITIZEN_API_PORT:-18180}:8080"]
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/dkdn
+      SPRING_DATASOURCE_USERNAME: citizen_api
+      JWT_SECRET: ${CITIZEN_JWT_SECRET:?Run node infra/demo.mjs init}
+      SPRING_DATASOURCE_PASSWORD: ${CITIZEN_PASSWORD:?}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
 volumes:
   pgdata:
   objects:

@@ -16,5 +16,6 @@
   <modules>
     <module>libs/domain</module>
     <module>libs/security</module>
+    <module>services/citizen-api</module>
   </modules>
 </project>
