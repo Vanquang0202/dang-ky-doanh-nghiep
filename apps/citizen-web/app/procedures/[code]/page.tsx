@@ -1,10 +1,12 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {useParams} from "next/navigation";
+import {useRouter} from "next/navigation";
 import {preinit} from "react-dom";
 import Link from "next/link";
 import Script from "next/script";
 import {useSession} from "../../../../../libs/portal/session";
+import {request,errorText,Draft} from "../../applications/api";
 import "./style.css";
 
 type Component = {type:string;label:string;key:string;validate?:{minLength?:number;maxLength?:number};components?:Component[]; initEmpty?:boolean};
@@ -15,7 +17,8 @@ type Runtime = {createForm:(el:HTMLElement,schema:object,options:object)=>Promis
 
 export default function ProcedureForm(){
   const {code}=useParams<{code:string}>();
-  const {session}=useSession();
+  const router=useRouter();
+  const {session,update}=useSession();
   const token=session?.token;
   const [form,setForm]=useState<Detail>();
   const [message,setMessage]=useState("");
@@ -25,14 +28,16 @@ export default function ProcedureForm(){
   const [mounted,setMounted]=useState(false);
   const [busy,setBusy]=useState(false);
   const [changed,setChanged]=useState(false);
+  const [created,setCreated]=useState<{id:string;etag:string|null}|null>(null);
   const mount=useRef<HTMLDivElement>(null);
   const renderer=useRef<Renderer|null>(null);
   const checkedData=useRef<string|null>(null);
+  const busyRef=useRef(false);
   const url="/api/v1/procedures/"+encodeURIComponent(code);
   useEffect(()=>{
     if(!token)return;
     const signal=new AbortController();
-    setForm(undefined);setMessage("Đang tải biểu mẫu…");setChanged(false);
+    setForm(undefined);setMessage("Đang tải biểu mẫu…");setChanged(false);setCreated(null);
     fetch(url,{headers:{Authorization:"Bearer "+token},signal:signal.signal}).then(async r=>{
       if(!r.ok)throw Error(r.status===404?"Thủ tục không tồn tại hoặc đã ngừng áp dụng.":"Không tải được biểu mẫu.");
       setForm(await r.json());setMessage("");
@@ -71,6 +76,37 @@ export default function ProcedureForm(){
       setRequired(body.requiredDocumentIds);setResult("Thông tin hợp lệ.");
     }catch{setResult("Không kết nối được dịch vụ kiểm tra.")}finally{setBusy(false)}
   }
+  async function createDraft(){
+    if(!form?.schemaId || busyRef.current || !token || !renderer.current)return;
+    const snapshot=JSON.stringify(renderer.current.submission.data);
+    busyRef.current=true;
+    setBusy(true);setResult("");
+    let target=created;
+    try{
+      if(!target){
+        const response=await request<Draft>("/api/v1/applications",token,{
+          method:"POST",body:JSON.stringify({procedureCode:code,schemaId:form.schemaId})
+        });
+        target={id:response.body.id,etag:response.etag};
+        setCreated(target);
+      }
+      if(!target.etag)throw Error("Đã tạo hồ sơ nhưng thiếu ETag để lưu. Hãy mở hồ sơ từ danh sách, không tạo hồ sơ khác.");
+      const response=await request<Draft>("/api/v1/applications/"+target.id+"/draft",token,{
+        method:"PUT",headers:{"If-Match":target.etag},body:JSON.stringify({data:JSON.parse(snapshot),files:[]})
+      });
+      setCreated({id:target.id,etag:response.etag});
+      if(snapshot===JSON.stringify(renderer.current?.submission.data))router.push("/applications/"+target.id);
+      else setResult("Đã lưu dữ liệu trước đó. Bạn vừa nhập thêm thông tin; nhấn Lưu vào hồ sơ để lưu tiếp.");
+    }catch(error){
+      if((error as {status?:number}).status===401)update(null);
+      const status=(error as {status?:number}).status;
+      const missingEtag=error instanceof Error && error.message.startsWith("Đã tạo hồ sơ nhưng thiếu ETag");
+      setResult((missingEtag?error.message:errorText(error))+
+        (target ? "\nHồ sơ đã tạo nhưng dữ liệu đang nhập chưa được lưu. Mã hồ sơ: "+target.id+
+          (status===412?". Hồ sơ đã thay đổi; hãy đối chiếu trước khi lưu lại.":missingEtag?". Hãy mở hồ sơ từ danh sách.":". Nhấn Lưu vào hồ sơ để thử lại; hệ thống sẽ không tạo hồ sơ mới.") : ""));
+      if(!target && (error as {body?:{code?:string}}).body?.code==="PUBLISHED_CHANGED")setChanged(true);
+    }finally{busyRef.current=false;setBusy(false)}
+  }
   preinit("/formio.css",{as:"style"});
   return <div className="citizen-form">
     <Script src="/formio.js" onReady={()=>setReady(true)} onError={()=>setMessage("Không tải được Form.io.")}/>
@@ -82,7 +118,7 @@ export default function ProcedureForm(){
     <ul>{form.documents.map(d=><li key={d.id}><b>{d.label}</b> · {d.mode==="REQUIRED"?"Bắt buộc":d.mode==="OPTIONAL"?"Không bắt buộc":required.includes(d.id)?"Bắt buộc theo thông tin đã kiểm tra":"Theo điều kiện"}
       <div>{d.minFiles}–{d.maxFiles} file · Tối đa {d.maxFileSize/1048576} MB/file · {d.allowedFormats.join(", ")}</div></li>)}</ul>
     {changed?<p role="alert">Phiên bản đang áp dụng đã thay đổi. <a href={location.pathname}>Mở lại biểu mẫu mới</a></p>:
-    <button type="button" disabled={!mounted || busy} onClick={validate}>{busy?"Đang kiểm tra…":"Kiểm tra thông tin"}</button>}
+    <div className="draft-actions"><button type="button" disabled={!mounted || busy} onClick={validate}>{busy?"Đang xử lý…":"Kiểm tra thông tin"}</button><button type="button" disabled={!mounted || busy} onClick={createDraft}>{created?"Lưu vào hồ sơ":"Tạo hồ sơ nháp"}</button></div>}
     <p role="status">{result}</p></>}
   </div>;
 }
