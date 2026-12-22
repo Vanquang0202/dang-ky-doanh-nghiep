@@ -118,6 +118,8 @@ export function Portal({
     .toUpperCase();
 
   const pageName =
+    path.startsWith("/applications/") ? "Chi tiết hồ sơ" :
+    path === "/applications" ? "Hồ sơ của tôi" :
     path.startsWith("/procedures/") ? "Biểu mẫu thủ tục" :
     path === "/forms"
       ? "Quản lý phiên bản"
@@ -181,7 +183,7 @@ export function Portal({
           {!officer && (
             <>
               {navItem("/#procedures", "Tra cứu thủ tục", "search")}
-              {navItem("/#records", "Hồ sơ của tôi", "folder")}
+              {navItem("/applications", "Hồ sơ của tôi", "folder")}
             </>
           )}
 
@@ -379,14 +381,8 @@ export function CitizenCatalog() {
           </div>
         </div>
 
-        <div className="dk-empty">
-          <Icon name="folder" />
-          <h3>Chức năng đang được phát triển</h3>
-          <p>
-            Bạn sẽ có thể nộp và theo dõi hồ sơ
-            tại đây khi chức năng được hoàn thiện.
-          </p>
-        </div>
+        <p>Xem lại hồ sơ đã tạo hoặc tiếp tục nhập hồ sơ nháp.</p>
+        <Link href="/applications">Xem hồ sơ của tôi</Link>
       </div>
     </div>
   );

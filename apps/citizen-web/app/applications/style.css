@@ -1,0 +1,11 @@
+.draft-list,.draft-editor{max-width:1160px;margin:0 auto;background:#fff;border:1px solid #d9e2eb;border-radius:8px;padding:clamp(16px,2.5vw,28px);color:#203449}
+.draft-heading{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:22px}.draft-heading h1{font-size:24px;margin:0 0 6px}.draft-heading p{margin:0;color:#536578}
+.draft-list label{display:flex;align-items:center;gap:12px;font-weight:600;margin:16px 0}.draft-list select{min-width:190px;padding:8px;border:1px solid #93a8ba;border-radius:4px;font-weight:400;background:#fff;color:#203449}
+.draft-table-wrap{overflow-x:auto}.draft-list table{width:100%;border-collapse:collapse;min-width:750px}.draft-list th,.draft-list td{text-align:left;padding:12px 10px;border-bottom:1px solid #e1e8ee;vertical-align:top}.draft-list th{background:#f3f7fa;font-size:14px}.draft-list td:last-child{white-space:nowrap}
+.draft-pagination{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}.draft-list button,.draft-editor button{width:auto;min-height:38px;padding:8px 14px}.draft-list button:disabled,.draft-editor button:disabled{opacity:.55;cursor:not-allowed}
+.draft-editor .draft-renderer{max-width:760px;overflow-x:auto}.draft-editor .draft-renderer table{min-width:320px}.draft-editor .draft-renderer input,.draft-editor .draft-renderer select{font-weight:400}
+.draft-editor .draft-renderer[inert]{opacity:.6;pointer-events:none}
+.draft-editor .draft-renderer :is(input.form-control,select.form-control){border:1px solid #93a8ba;background:#fff;color:#203449;border-radius:4px;min-height:38px;padding:7px 10px}.draft-editor .draft-renderer .form-group{margin-bottom:12px}
+.draft-editor .draft-renderer .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.draft-toolbar{position:sticky;bottom:0;display:flex;align-items:center;gap:14px;padding:12px 0;background:#fff;border-top:1px solid #d9e2eb}.draft-toolbar span{color:#536578}.draft-message{white-space:pre-line}
+@media(max-width:650px){.draft-heading{align-items:flex-start;flex-direction:column}.draft-list label{align-items:flex-start;flex-direction:column}.draft-toolbar{flex-wrap:wrap}}
