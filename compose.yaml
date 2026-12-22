@@ -63,6 +63,10 @@ services:
       SPRING_DATASOURCE_USERNAME: citizen_api
       JWT_SECRET: ${CITIZEN_JWT_SECRET:?Run node infra/demo.mjs init}
       SPRING_DATASOURCE_PASSWORD: ${CITIZEN_PASSWORD:?}
+      S3_ENDPOINT: http://seaweed:8333
+      S3_BUCKET: dkdn-local
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?}
     depends_on:
       migrate:
         condition: service_completed_successfully

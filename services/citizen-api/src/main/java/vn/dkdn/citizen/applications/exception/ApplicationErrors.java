@@ -5,6 +5,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @RestControllerAdvice(basePackages = "vn.dkdn.citizen.applications.controller")
 public class ApplicationErrors {
@@ -20,5 +21,10 @@ public class ApplicationErrors {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     ResponseEntity<?> invalidId() {
         return ResponseEntity.badRequest().body(Map.of("code", "INVALID_ID", "message", "ID không hợp lệ."));
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    ResponseEntity<?> tooLarge() {
+        return ResponseEntity.status(413).body(Map.of("code", "FILE_TOO_LARGE", "message", "File vượt giới hạn upload."));
     }
 }
