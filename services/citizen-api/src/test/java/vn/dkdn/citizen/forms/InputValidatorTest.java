@@ -22,4 +22,21 @@ class InputValidatorTest {
         assertTrue(InputValidator.matches(rule,json.readTree("{\"n\":1.0,\"t\":\"A\"}")));
         assertFalse(InputValidator.matches(rule,json.readTree("{\"n\":1}")));
     }
+
+    @Test void incompleteDraftStillChecksProvidedValues() throws Exception {
+        var schema=json.readTree("""
+        {"components":[{"type":"textfield","key":"enterpriseName","label":"Tên", "validate":{"required":true,"minLength":4,"maxLength":12}},
+          {"type":"datagrid","key":"members","validate":{"minLength":1,"maxLength":2},"components":[
+            {"type":"number","key":"share","label":"Vốn","validate":{"required":true,"min":0}}]}]}
+        """);
+        for (String valid : new String[]{"{}", "{\"enterpriseName\":\"\"}",
+                "{\"enterpriseName\":\"A\"}", "{\"members\":[]}", "{\"members\":[{}]}"})
+            assertTrue(InputValidator.validateDraft(schema,json.readTree(valid)).isEmpty(),valid);
+        for (String invalid : new String[]{"[]", "{\"unknown\":1}",
+                "{\"enterpriseName\":1}", "{\"enterpriseName\":\"1234567890123\"}",
+                "{\"members\":{}}", "{\"members\":[{\"share\":\"2\"}]}",
+                "{\"members\":[{\"share\":-1}]}", "{\"members\":[{\"extra\":1}]}"})
+            assertFalse(InputValidator.validateDraft(schema,json.readTree(invalid)).isEmpty(),invalid);
+        assertFalse(InputValidator.validate(schema,json.readTree("{}")).isEmpty());
+    }
 }
