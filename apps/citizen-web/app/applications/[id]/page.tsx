@@ -6,16 +6,26 @@ import Link from "next/link";
 import Script from "next/script";
 import { preinit } from "react-dom";
 import { useSession } from "../../../../../libs/portal/session";
-import { AttachedFile, DocumentRule, Draft, UploadedFile, request, errorText } from "../api";
+import { AttachedFile, DocumentRule, Draft, SubmitResult, UploadedFile, request, errorText } from "../api";
 import Documents from "./Documents";
 import "../style.css";
 
-type Renderer = { destroy: () => void; submission: { data: Record<string, unknown> }; setSubmission: (value: { data: Record<string, unknown> }) => Promise<unknown>; on: (event: string, handler: () => void) => void };
+type Renderer = { destroy: () => void; submission: { data: Record<string, unknown> }; setSubmission: (value: { data: Record<string, unknown> }) => Promise<unknown>; checkValidity: (data: object, dirty: boolean) => boolean; on: (event: string, handler: () => void) => void };
 type Formio = { createForm: (element: HTMLElement, schema: object, options: object) => Promise<Renderer> };
 type HttpError = { status?: number };
 const fileKeys = (files: AttachedFile[]) => JSON.stringify(files
   .map(file => ({ documentId: file.documentId, fileId: file.fileId }))
   .sort((a, b) => `${a.documentId}/${a.fileId}`.localeCompare(`${b.documentId}/${b.fileId}`)));
+type Condition = { op?: string; key?: string; value?: unknown; rules?: Condition[] };
+function matches(condition: unknown, data: Record<string, unknown>): boolean {
+  const rule = condition as Condition | null;
+  if (!rule) return false;
+  if (rule.op === "AND") return (rule.rules || []).every(child => matches(child, data));
+  if (rule.op === "OR") return (rule.rules || []).some(child => matches(child, data));
+  const value = rule.key ? data[rule.key] : undefined;
+  if (value === undefined || value === null || typeof value === "string" && !value.trim()) return false;
+  return rule.op === "EQ" ? value === rule.value : rule.op === "NE" && value !== rule.value;
+}
 
 export default function DraftPage() {
   const { id } = useParams<{ id: string }>();
@@ -29,7 +39,10 @@ export default function DraftPage() {
   const [busy, setBusy] = useState(false);
   const [reloading, setReloading] = useState(false);
   const [message, setMessage] = useState("Đang tải hồ sơ…");
+  const [messageError, setMessageError] = useState(false);
   const [stale, setStale] = useState(false);
+  const [submitUncertain, setSubmitUncertain] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [documents, setDocuments] = useState<DocumentRule[] | null>();
   const [selectedFiles, setSelectedFiles] = useState<AttachedFile[]>([]);
   const [fileErrors, setFileErrors] = useState<Record<string, string>>({});
@@ -59,21 +72,23 @@ export default function DraftPage() {
     setDirty(value);
   }, [id]);
 
-  const load = useCallback(async () => {
-    if (!token || busyRef.current) return;
-    setMessage("Đang tải hồ sơ…");
+  const load = useCallback(async (force = false) => {
+    if (!token || busyRef.current && !force) return false;
+    setMessage("Đang tải hồ sơ…"); setMessageError(false);
     try {
       const result = await request<Draft>(url, token);
       const attached = result.body.files || [];
       filesRef.current = attached; savedFiles.current = fileKeys(attached);
       setSelectedFiles(attached); setDocuments(result.body.documents);
       setFileErrors({});
-      setDraft(result.body); setEtag(result.etag); setStale(false); markDirty(false); setMessage("");
+      setDraft(result.body); setEtag(result.etag); setStale(false); setSubmitUncertain(false);
+      markDirty(false); setMessage(""); return true;
     } catch (error) {
-      setMessage(errorText(error));
+      setMessage(errorText(error)); setMessageError(true);
       if (host.current) host.current.inert = false;
       setReloading(false);
       if ((error as HttpError).status === 401) update(null);
+      return false;
     }
   }, [token, url, update, markDirty]);
 
@@ -137,26 +152,86 @@ export default function DraftPage() {
     return () => { window.removeEventListener("beforeunload", beforeUnload); document.removeEventListener("click", navigate, true); window.removeEventListener("popstate", back, true); };
   }, [id, markDirty, hasUnsaved]);
 
-  async function save() {
-    if (!draft || !token || !etag || !renderer.current || busyRef.current || fileBusyRef.current || stale || reloading) return;
-    const data = renderer.current.submission.data;
+  async function persistDraft(data: Record<string, unknown>, filesSnapshot: AttachedFile[], match: string) {
     const snapshot = JSON.stringify(data);
-    const filesSnapshot = [...filesRef.current];
-    busyRef.current = true; setBusy(true); setMessage("");
+    const result = await request<Draft>(url + "/draft", token!, { method: "PUT", headers: { "If-Match": match },
+      signal: AbortSignal.timeout(60000),
+      body: JSON.stringify({ data, files: filesSnapshot.map(file => ({ documentId: file.documentId, fileId: file.fileId })) }) });
+    if (!result.etag) throw new Error("Không nhận được phiên bản hồ sơ sau khi lưu. Hãy tải lại hồ sơ.");
+    setEtag(result.etag);
+    saved.current = snapshot;
+    savedFiles.current = fileKeys(filesSnapshot);
+    markDirty(hasUnsaved());
+    return result.etag;
+  }
+
+  async function save() {
+    if (!draft || !token || !etag || !renderer.current || busyRef.current || fileBusyRef.current || stale || submitUncertain || reloading) return;
+    busyRef.current = true; setBusy(true); setMessage(""); setMessageError(false);
     try {
-      const result = await request<Draft>(url + "/draft", token, { method: "PUT", headers: { "If-Match": etag },
-        signal: AbortSignal.timeout(60000),
-        body: JSON.stringify({ data, files: filesSnapshot.map(file => ({ documentId: file.documentId, fileId: file.fileId })) }) });
-      setEtag(result.etag);
-      saved.current = snapshot;
-      savedFiles.current = fileKeys(filesSnapshot);
-      markDirty(hasUnsaved());
+      await persistDraft(renderer.current.submission.data, [...filesRef.current], etag);
       setMessage("Đã lưu bản nháp.");
     } catch (error) {
       if ((error as HttpError).status === 412 || (error as { body?: { code?: string } }).body?.code === "NOT_EDITABLE") setStale(true);
       if ((error as HttpError).status === 401) update(null);
-      setMessage(errorText(error));
+      setMessage(errorText(error)); setMessageError(true);
     } finally { busyRef.current = false; setBusy(false); }
+  }
+
+  async function submit() {
+    const instance = renderer.current;
+    if (!draft?.allowedActions?.includes("SUBMIT") || draft.status !== "DRAFT" || !token || !etag ||
+      !instance || busyRef.current || fileBusyRef.current || stale || submitUncertain || reloading) return;
+    const data = instance.submission.data;
+    if (!instance.checkValidity(data, true)) {
+      setMessage("Vui lòng kiểm tra các trường được đánh dấu trong biểu mẫu."); setMessageError(true); return;
+    }
+    if (!documents) {
+      setMessage("Chưa tải được cấu hình giấy tờ của hồ sơ. Hãy tải lại trước khi nộp."); setMessageError(true); return;
+    }
+    for (const document of documents) {
+      const files = filesRef.current.filter(file => file.documentId === document.id);
+      const required = document.mode === "REQUIRED" || document.mode === "CONDITIONAL" && matches(document.conditionJson, data);
+      if ((required || files.length > 0) && files.length < document.minFiles) {
+        setMessage(`Cần ít nhất ${document.minFiles} file cho giấy tờ “${document.label}”.`); setMessageError(true); return;
+      }
+      if (files.length > document.maxFiles || files.some(file =>
+        !document.allowedFormats.includes(file.mediaType) || file.sizeBytes > document.maxFileSize)) {
+        setMessage(`Kiểm tra lại số lượng, định dạng và dung lượng của “${document.label}”.`); setMessageError(true); return;
+      }
+    }
+    if (!window.confirm("Bạn xác nhận nộp hồ sơ? Sau khi nộp, bản này sẽ không thể chỉnh sửa.")) return;
+    busyRef.current = true; setBusy(true); setSubmitting(true); setMessage(""); setMessageError(false);
+    if (host.current) host.current.inert = true;
+    let postStarted = false;
+    let submitted = false;
+    let uncertain = false;
+    try {
+      let currentEtag = etag;
+      if (hasUnsaved()) currentEtag = await persistDraft(data, [...filesRef.current], currentEtag);
+      postStarted = true;
+      const result = await request<SubmitResult>(url + "/submit", token, { method: "POST",
+        headers: { "If-Match": currentEtag }, signal: AbortSignal.timeout(60000) });
+      submitted = true;
+      if (await load(true)) setMessage(`Đã nộp hồ sơ. Lần nộp ${result.body.round}.`);
+      else {
+        uncertain = true; setSubmitUncertain(true); setMessageError(true);
+        if (host.current) host.current.inert = true;
+        setMessage("Đã gửi yêu cầu nộp nhưng chưa tải lại được hồ sơ. Hãy tải lại để kiểm tra trạng thái.");
+      }
+    } catch (error) {
+      const status = (error as HttpError).status;
+      if (status === 401) update(null);
+      if (status === 412 || status === 409) setStale(true);
+      if (postStarted && ![401, 409, 412, 422].includes(status || 0)) {
+        uncertain = true; setSubmitUncertain(true);
+        setMessage("Chưa xác nhận được kết quả nộp. Hãy tải lại hồ sơ để kiểm tra trạng thái trước khi thao tác tiếp.");
+      } else setMessage(errorText(error));
+      setMessageError(true);
+    } finally {
+      busyRef.current = false; setBusy(false); setSubmitting(false);
+      if (!submitted && !uncertain && host.current) host.current.inert = false;
+    }
   }
 
   function reload() {
@@ -169,17 +244,17 @@ export default function DraftPage() {
 
     setReloading(true);
     if (host.current) host.current.inert = true;
-    void load();
+    void load().then(ok => { if (!ok && submitUncertain && host.current) host.current.inert = true; });
   }
 
   function removeFile(fileId: string) {
-    if (draft?.status !== "DRAFT" || busyRef.current || fileBusyRef.current || reloading || stale) return;
+    if (draft?.status !== "DRAFT" || busyRef.current || fileBusyRef.current || reloading || stale || submitUncertain) return;
     const next = filesRef.current.filter(file => file.fileId !== fileId);
     filesRef.current = next; setSelectedFiles(next); markDirty(hasUnsaved());
   }
 
   async function uploadFile(document: DocumentRule, file: File, replaceId?: string) {
-    if (!token || !draft || draft.status !== "DRAFT" || busyRef.current || fileBusyRef.current || reloading || stale) return;
+    if (!token || !draft || draft.status !== "DRAFT" || busyRef.current || fileBusyRef.current || reloading || stale || submitUncertain) return;
     const extension = file.name.toLowerCase().split(".").at(-1);
     const mediaType = extension === "pdf" ? "application/pdf" : extension === "jpg" || extension === "jpeg"
       ? "image/jpeg" : extension === "png" ? "image/png" : "";
@@ -242,15 +317,18 @@ export default function DraftPage() {
   return <div className="draft-editor">
     <Script src="/formio.js" onReady={() => setReady(true)} onError={() => setMessage("Không tải được Form.io.")} />
     <Link href="/applications">← Hồ sơ của tôi</Link>
-    <div className="draft-heading"><div><h1>{draft?.procedureName || "Hồ sơ"}</h1>{draft && <p>{draft.code} · Biểu mẫu phiên bản {draft.revisionNo} · {draft.status === "DRAFT" ? "Bản nháp" : draft.status}</p>}</div></div>
-    {message && <p role={stale ? "alert" : "status"} className="draft-message">{message}</p>}
-    {stale && <button type="button" onClick={reload} disabled={reloading}>{reloading ? "Đang tải lại…" : "Tải lại hồ sơ"}</button>}
+    <div className="draft-heading"><div><h1>{draft?.procedureName || "Hồ sơ"}</h1>{draft && <p>{draft.code} · Biểu mẫu phiên bản {draft.revisionNo} · {draft.status === "DRAFT" ? "Bản nháp" : draft.status === "SUBMITTED" ? "Đã nộp" : draft.status}</p>}</div></div>
+    {message && <p role={messageError || stale || submitUncertain ? "alert" : "status"} className="draft-message">{message}</p>}
+    {(stale || submitUncertain) && <button type="button" onClick={reload} disabled={reloading || busy}>{reloading ? "Đang tải lại…" : "Tải lại hồ sơ"}</button>}
     {draft && <><div className="draft-renderer" ref={host} />
-      <Documents documents={documents} files={selectedFiles} editable={draft.status === "DRAFT" && !stale && !reloading}
+      <Documents documents={documents} files={selectedFiles} submitted={draft.status === "SUBMITTED"} editable={draft.status === "DRAFT" && !stale && !submitUncertain && !reloading}
         busy={busy || reloading || uploadingId !== null || downloadingId !== null} uploadingId={uploadingId} errors={fileErrors}
         onUpload={uploadFile} onRemove={removeFile} onDownload={downloadFile} />
-      {draft.status === "DRAFT" && <div className="draft-toolbar"><button type="button" onClick={save} disabled={!mounted || busy || uploadingId !== null || downloadingId !== null || stale || reloading}>{busy ? "Đang lưu…" : "Lưu bản nháp"}</button><span>{dirty ? "Có thay đổi chưa lưu" : "Đã đồng bộ"}</span></div>}
-      {draft.status !== "DRAFT" && <p role="status">Hồ sơ hiện không ở trạng thái cho phép chỉnh sửa.</p>}
+      {draft.status === "DRAFT" && <div className="draft-toolbar"><button type="button" onClick={save} disabled={!mounted || !etag || busy || uploadingId !== null || downloadingId !== null || stale || submitUncertain || reloading}>{busy && !submitting ? "Đang lưu…" : "Lưu bản nháp"}</button>
+        {draft.allowedActions?.includes("SUBMIT") && <button type="button" className="draft-submit" onClick={submit} disabled={!mounted || !etag || busy || uploadingId !== null || downloadingId !== null || stale || submitUncertain || reloading}>{submitting ? "Đang nộp…" : "Nộp hồ sơ"}</button>}
+        <span>{dirty ? "Có thay đổi chưa lưu" : "Đã đồng bộ"}</span></div>}
+      {draft.status === "SUBMITTED" && <p role="status" className="draft-submitted">Đã nộp hồ sơ · Lần nộp {draft.latestRound}. Thông tin và giấy tờ bên trên được hiển thị ở chế độ chỉ đọc.</p>}
+      {draft.status !== "DRAFT" && draft.status !== "SUBMITTED" && <p role="status">Hồ sơ hiện không ở trạng thái cho phép chỉnh sửa.</p>}
     </>}
   </div>;
 }

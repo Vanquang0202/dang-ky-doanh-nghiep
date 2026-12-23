@@ -11,13 +11,15 @@ export type UploadedFile = Omit<AttachedFile, "documentId"> & { state: string };
 export type Draft = {
   id: string; code: string; procedureCode: string; procedureName: string;
   schemaId: string; revisionNo: number; enterpriseName: string | null;
-  status: string; version: number; updatedAt: string;
+  status: string; version: number; latestRound: number | null;
+  allowedActions: string[]; updatedAt: string;
   schemaJson: { display: string; components: Array<{ type: string; validate?: { minLength?: number }; initEmpty?: boolean }> };
   data: Record<string, unknown>; files: AttachedFile[]; documents: DocumentRule[];
 };
 
 export type Summary = Pick<Draft, "id" | "code" | "procedureName" | "enterpriseName" | "status" | "updatedAt">;
 export type Page = { items: Summary[]; nextCursor: string | null };
+export type SubmitResult = { status: "SUBMITTED"; version: number; round: number; submissionId: string };
 export type ApiError = { code?: string; message?: string; errors?: Array<{ path: string; message: string }> };
 
 export async function request<T>(url: string, token: string, options: RequestInit = {}): Promise<{ body: T; etag: string | null }> {

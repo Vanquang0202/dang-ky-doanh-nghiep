@@ -4,6 +4,7 @@ type Props = {
   documents: DocumentRule[] | null | undefined;
   files: AttachedFile[];
   editable: boolean;
+  submitted: boolean;
   busy: boolean;
   uploadingId: string | null;
   errors: Record<string, string>;
@@ -18,11 +19,12 @@ const formatName: Record<string, string> = {
 const fileSize = (bytes: number) => `${(bytes / 1048576).toLocaleString("vi-VN", { maximumFractionDigits: 2 })} MB`;
 const fileTypes = (document: DocumentRule) => document.allowedFormats.map(type => formatName[type] || type).join(", ");
 
-export default function Documents({ documents, files, editable, busy, uploadingId, errors,
+export default function Documents({ documents, files, editable, submitted, busy, uploadingId, errors,
   onUpload, onRemove, onDownload }: Props) {
   return <section className="draft-documents" aria-label="Giấy tờ đính kèm">
     <div className="draft-documents-heading"><h2>Giấy tờ đính kèm</h2>
-      <p>File tải lên chỉ được gắn vào hồ sơ khi bạn nhấn Lưu bản nháp.</p></div>
+      <p>{submitted ? "Giấy tờ của lần nộp hiện tại. Bạn có thể tải file về để xem." :
+        "File tải lên chỉ được gắn vào hồ sơ khi bạn nhấn Lưu bản nháp."}</p></div>
     {documents === undefined && <p role="status">Đang tải cấu hình giấy tờ…</p>}
     {documents === null && <p role="alert">Chưa tải được cấu hình giấy tờ của phiên bản biểu mẫu này. Bạn vẫn có thể xem và tải file đã gắn.</p>}
     {documents?.length === 0 && <p>Phiên bản biểu mẫu này chưa cấu hình giấy tờ.</p>}
