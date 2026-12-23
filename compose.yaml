@@ -67,6 +67,8 @@ services:
       S3_BUCKET: dkdn-local
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:?}
       S3_SECRET_KEY: ${S3_SECRET_KEY:?}
+      FILES_RECONCILE_DELAY_MS: ${FILES_RECONCILE_DELAY_MS:-60000}
+      FILES_RECONCILE_INITIAL_DELAY_MS: ${FILES_RECONCILE_INITIAL_DELAY_MS:-60000}
     depends_on:
       migrate:
         condition: service_completed_successfully

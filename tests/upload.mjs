@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { request as httpRequest } from "node:http";
-import { mkdtempSync, openSync, closeSync, readFileSync, unlinkSync, rmdirSync, mkdirSync } from "node:fs";
+import { mkdtempSync, openSync, closeSync, readFileSync, unlinkSync, rmdirSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
@@ -14,6 +14,8 @@ const project = "dkdn-upload-" + secret().slice(0, 12);
 const password = secret();
 const env = {
   ...process.env, POSTGRES_PORT: "0", S3_PORT: "0", CITIZEN_API_PORT: "0", OFFICER_API_PORT: "0",
+  FILES_RECONCILE_DELAY_MS: "1000",
+  FILES_RECONCILE_INITIAL_DELAY_MS: "1000",
   POSTGRES_PASSWORD: secret(), CITIZEN_PASSWORD: secret(), OFFICER_PASSWORD: secret(),
   CITIZEN_JWT_SECRET: secret(), OFFICER_JWT_SECRET: secret(), S3_ACCESS_KEY: "upload-test", S3_SECRET_KEY: secret()
 };
@@ -147,7 +149,7 @@ async function bucketReady() {
 }
 
 async function run() {
-  const citizen = "http://" + compose(["port", "citizen-api", "8080"]);
+  let citizen = "http://" + compose(["port", "citizen-api", "8080"]);
   const officer = "http://" + compose(["port", "officer-api", "8080"]);
   await Promise.all([ready(citizen), ready(officer)]);
   for (let i = 0; i < 30; i++) {
@@ -190,6 +192,21 @@ async function run() {
   const app = await json(citizen, "POST", "/applications", a, { procedureCode: "P01", schemaId: schema.data.id });
   assert.equal(app.status, 201);
   const id = app.data.id;
+  const fileUrl = "/api/v1/applications/" + id + "/files";
+  const fileGet = (path, token) => fetch(citizen + fileUrl + path,
+    { headers: token ? { Authorization: "Bearer " + token } : {}, signal: AbortSignal.timeout(60000) });
+  const fileDelete = (fileId, token) => fetch(citizen + fileUrl + "/" + fileId,
+    {
+      method: "DELETE", headers: token ? { Authorization: "Bearer " + token } : {},
+      signal: AbortSignal.timeout(60000)
+    });
+  async function until(condition, label) {
+    for (let i = 0; i < 45; i++) {
+      if (await condition()) return;
+      await delay(1000);
+    }
+    throw Error("Timeout: " + label);
+  }
 
   assert.equal((await upload(citizen, id, docId, null)).status, 401);
   assert.equal((await upload(citizen, id, docId, b)).status, 404);
@@ -200,14 +217,18 @@ async function run() {
   assert.equal((await upload(citizen, id, docId, a, Buffer.alloc(4097))).status, 413);
   assert.equal((await upload(citizen, id, docId, a, png, "../proof.png")).status, 400);
   assert.equal(sql(`SELECT count(*) FROM stored_files WHERE app_id='${id}'`), "0");
+  console.log("PASS upload regression: invalid input and metadata not created");
 
   console.log("Đang kiểm thử upload: PNG");
+  let firstFile, secondFile;
   for (let n = 0; n < 2; n++) {
     const result = await upload(citizen, id, docId, a, png, `proof-${n}.png`);
     assert.equal(result.status, 201, JSON.stringify(result.data));
     assert.equal(result.data.state, "READY");
     assert.equal(result.data.sha256, hash(png));
     const key = sql(`SELECT object_key FROM stored_files WHERE id='${result.data.fileId}' AND app_id='${id}' AND state='READY'`);
+    if (n === 0) firstFile = { id: result.data.fileId, key };
+    else secondFile = { id: result.data.fileId, key };
     assert.ok(key.startsWith("applications/" + id + "/"));
     compose(["run", "--rm", "s3cli", "s3api", "head-object", "--bucket", "dkdn-local", "--key", key]);
     mkdirSync(".local", { recursive: true });
@@ -246,6 +267,41 @@ async function run() {
   }
   assert.equal(sql(`SELECT count(*) FROM draft_attachments WHERE app_id='${id}'`), "0");
   assert.equal(sql(`SELECT version FROM applications WHERE id='${id}'`), "0");
+  console.log("PASS upload regression: object, metadata, checksum and draft isolation");
+  const listing = await fileGet("", a);
+  assert.equal(listing.status, 200);
+  assert.equal((await listing.json()).items.length, 4);
+  assert.equal((await fileGet("", b)).status, 404);
+  assert.equal((await fileGet("/" + firstFile.id, b)).status, 404);
+  assert.equal((await fileGet("/" + firstFile.id + "/content", b)).status, 404);
+  assert.equal((await fileGet("/" + firstFile.id + "/content", null)).status, 401);
+  assert.equal((await fileGet("/00000000-0000-0000-0000-000000000001/content", a)).status, 404);
+  const metadata = await fileGet("/" + firstFile.id, a);
+  assert.equal(metadata.status, 200);
+  assert.equal((await metadata.json()).sha256, hash(png));
+  const downloaded = await fileGet("/" + firstFile.id + "/content", a);
+  assert.equal(downloaded.status, 200);
+  assert.equal(downloaded.headers.get("content-type"), "image/png");
+  assert.equal(Number(downloaded.headers.get("content-length")), png.length);
+  assert.match(downloaded.headers.get("content-disposition"), /attachment/);
+  assert.equal(hash(Buffer.from(await downloaded.arrayBuffer())), hash(png));
+  console.log("PASS download: metadata, headers, content and SHA-256");
+  console.log("PASS authorization: owner, other citizen and anonymous access");
+  assert.equal((await fileDelete(firstFile.id, b)).status, 404);
+  sql(`INSERT INTO draft_attachments(app_id,schema_id,document_id,file_id)
+       VALUES ('${id}','${schema.data.id}','${docId}','${secondFile.id}')`);
+  assert.equal((await fileDelete(secondFile.id, a)).status, 409, "File nháp đang gắn không được xóa");
+  assert.equal((await fileDelete(firstFile.id, a)).status, 204);
+  assert.equal((await fileDelete(firstFile.id, a)).status, 204, "DELETE lặp phải an toàn");
+  assert.equal(sql(`SELECT state || '|' || (purge_at IS NOT NULL) || '|' ||
+                    (deleted_at IS NULL) || '|' || (next_attempt_at IS NULL)
+                    FROM stored_files WHERE id='${firstFile.id}'`), "FAILED|true|true|true");
+  compose(["run", "--rm", "s3cli", "s3api", "head-object", "--bucket", "dkdn-local", "--key", firstFile.key]);
+  assert.equal((await fileGet("/" + firstFile.id, a)).status, 404, "File xóa logic không còn trong API");
+  assert.equal((await fileGet("/" + firstFile.id + "/content", a)).status, 404,
+    "File xóa logic không được tải");
+  assert.equal((await (await fileGet("", a)).json()).items.length, 3);
+  console.log("PASS logical delete: references, idempotency, hidden metadata and retained S3 object");
 
   const clone = await json(officer, "POST", "/procedures/P01/schemas", manager, { cloneFromId: schema.data.id });
   assert.equal(clone.status, 201);
@@ -255,8 +311,19 @@ async function run() {
   const republished = await json(officer, "POST", "/schemas/" + clone.data.id + "/publish", manager,
     { expectedPublishedId: schema.data.id }, '"' + changed.data.version + '"');
   assert.equal(republished.status, 200);
-  assert.equal((await upload(citizen, id, docId, a)).status, 201, "Hồ sơ cũ phải dùng giấy tờ của schema đã ghim");
-
+  const pinnedUpload = await upload(citizen, id, docId, a);
+  assert.equal(pinnedUpload.status, 201, "Hồ sơ cũ phải dùng giấy tờ của schema đã ghim");
+  sql(`CREATE FUNCTION test_fail_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+       BEGIN IF NEW.state='FAILED' AND NEW.purge_at IS NOT NULL AND OLD.id='${pinnedUpload.data.fileId}' THEN
+         RAISE EXCEPTION 'test delete failure'; END IF; RETURN NEW; END $$;
+       CREATE TRIGGER test_fail_delete BEFORE UPDATE ON stored_files FOR EACH ROW EXECUTE FUNCTION test_fail_delete();`);
+  assert.equal((await fileDelete(pinnedUpload.data.fileId, a)).status, 503);
+  assert.equal(sql(`SELECT state FROM stored_files WHERE id='${pinnedUpload.data.fileId}'`), "READY");
+  sql("DROP TRIGGER test_fail_delete ON stored_files; DROP FUNCTION test_fail_delete()");
+  const simultaneous = await Promise.all([fileDelete(pinnedUpload.data.fileId, a), fileDelete(pinnedUpload.data.fileId, a)]);
+  assert.deepEqual(simultaneous.map(response => response.status).sort(), [204, 204]);
+  assert.equal(sql(`SELECT version FROM stored_files WHERE id='${pinnedUpload.data.fileId}'`), "2");
+  console.log("PASS concurrency: two DELETE requests update one file once");
   sql(`CREATE FUNCTION test_fail_ready() RETURNS trigger LANGUAGE plpgsql AS $$
        BEGIN IF NEW.state='READY' THEN RAISE EXCEPTION 'test ready failure'; END IF; RETURN NEW; END $$;
        CREATE TRIGGER test_fail_ready BEFORE UPDATE ON stored_files FOR EACH ROW EXECUTE FUNCTION test_fail_ready();`);
@@ -280,16 +347,91 @@ async function run() {
   assert.equal(sql(`SELECT count(*) FROM stored_files WHERE app_id='${id}'`), fileRows);
   assert.deepEqual(objects(), beforeInsertFailure, "DB insert lỗi không được PUT object lên S3");
   sql("DROP TRIGGER test_fail_file_insert ON stored_files; DROP FUNCTION test_fail_file_insert()");
+  console.log("PASS DB failure: rollback, compensation and unchanged S3 on insert failure");
 
   compose(["stop", "seaweed"]);
+  assert.equal((await fileGet("/" + secondFile.id + "/content", a)).status, 503);
   const storageError = await upload(citizen, id, docId, a);
   assert.equal(storageError.status, 503);
   assert.equal(sql(`SELECT state FROM stored_files WHERE app_id='${id}' ORDER BY created_at DESC,id DESC LIMIT 1`), "PENDING");
   compose(["start", "seaweed"]); await bucketReady();
+  console.log("PASS S3 failure: download and upload return 503, PENDING retained");
 
+  const pendingFile = sql(`SELECT id FROM stored_files WHERE app_id='${id}' AND state='PENDING' ORDER BY created_at DESC LIMIT 1`);
+  assert.equal((await fileGet("/" + pendingFile + "/content", a)).status, 409);
+  compose(["up", "-d", "--scale", "citizen-api=2", "citizen-api"]);
+
+  citizen = "http://" + compose(["port", "--index", "1", "citizen-api", "8080"]);
+  const citizen2 = "http://" + compose(["port", "--index", "2", "citizen-api", "8080"]);
+
+  await Promise.all([ready(citizen), ready(citizen2)]);
+  const testSource = `reconcile-${project}.png`;
+  mkdirSync(".local", { recursive: true });
+  writeFileSync(join(".local", testSource), png);
+  try {
+    const addPending = (name, attempts, lease, source) => {
+      const key = `applications/${id}/reconcile-${name}-${secret().slice(0, 12)}`;
+      if (source) compose(["run", "--rm", "s3cli", "s3", "cp", "/work/" + source, `s3://dkdn-local/${key}`]);
+      const fileId = sql(`INSERT INTO stored_files(app_id,object_key,original_name,media_type,size_bytes,sha256,
+                           state,attempts,next_attempt_at,lease_until)
+                           VALUES ('${id}','${key}','reconcile.png','image/png',${png.length},'${hash(png)}',
+                           'PENDING',${attempts},clock_timestamp()-interval '1 second',
+                           clock_timestamp()+interval '${lease} seconds') RETURNING id`);
+      return { key, fileId };
+    };
+    const match = addPending("match", 1, -1, testSource);
+    const missing = addPending("missing", 3, -1);
+    const held = addPending("held", 1, 120);
+    const retry = addPending("retry", 1, -1);
+    const badSource = `corrupt-${project}.bin`;
+    writeFileSync(join(".local", badSource), Buffer.from("wrong bytes"));
+    let corrupt;
+    try { corrupt = addPending("corrupt", 3, -1, badSource); }
+    finally { unlinkSync(join(".local", badSource)); }
+    await until(() => sql(`SELECT state FROM stored_files WHERE id='${match.fileId}'`) === "READY", "PENDING có object đúng");
+    await until(() => sql(`SELECT state FROM stored_files WHERE id='${missing.fileId}'`) === "FAILED", "object thiếu");
+    await until(() => sql(`SELECT state FROM stored_files WHERE id='${corrupt.fileId}'`) === "FAILED", "object sai checksum");
+    await until(() => sql(`SELECT attempts FROM stored_files WHERE id='${retry.fileId}'`) === "2", "retry lần đầu");
+    assert.equal(sql(`SELECT state FROM stored_files WHERE id='${retry.fileId}'`), "PENDING");
+    assert.equal(sql(`SELECT next_attempt_at > clock_timestamp() FROM stored_files WHERE id='${retry.fileId}'`), "t");
+    assert.equal(sql(`SELECT version FROM stored_files WHERE id='${held.fileId}'`), "0", "Không claim file còn lease");
+    assert.equal(sql(`SELECT attempts FROM stored_files WHERE id='${match.fileId}'`), "2", "Một file chỉ được claim một lần");
+    console.log("PASS concurrency: two workers claim each eligible file once");
+    compose(["run", "--rm", "s3cli", "s3api", "head-object", "--bucket", "dkdn-local", "--key", firstFile.key]);
+    assert.equal(sql(`SELECT deleted_at IS NULL AND next_attempt_at IS NULL FROM stored_files WHERE id='${firstFile.id}'`), "t",
+      "Job không xóa vật lý file đã DELETE logic");
+    sql(`CREATE FUNCTION test_reconcile_db_fail() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN IF NEW.state='READY' AND OLD.state='PENDING' THEN
+           RAISE EXCEPTION 'test reconcile failure'; END IF; RETURN NEW; END $$;
+         CREATE TRIGGER test_reconcile_db_fail BEFORE UPDATE ON stored_files
+         FOR EACH ROW EXECUTE FUNCTION test_reconcile_db_fail();`);
+    const dbRetry = addPending("db-retry", 1, -1, testSource);
+    await until(() => sql(`SELECT version FROM stored_files WHERE id='${dbRetry.fileId}'`) === "1", "claim trước lỗi DB");
+    assert.equal(sql(`SELECT state FROM stored_files WHERE id='${dbRetry.fileId}'`), "PENDING");
+    sql("DROP TRIGGER test_reconcile_db_fail ON stored_files; DROP FUNCTION test_reconcile_db_fail()");
+    sql(`UPDATE stored_files SET lease_until=clock_timestamp()-interval '1 second',
+         next_attempt_at=clock_timestamp()-interval '1 second' WHERE id='${dbRetry.fileId}'`);
+    await until(() => sql(`SELECT state FROM stored_files WHERE id='${dbRetry.fileId}'`) === "READY", "retry sau lỗi DB");
+    assert.equal(sql(`SELECT attempts FROM stored_files WHERE id='${dbRetry.fileId}'`), "3");
+    console.log("PASS reconciliation: match, missing, corrupt, active lease, retry and DB failure recovery");
+  } finally { unlinkSync(join(".local", testSource)); }
+
+  const historical = await upload(citizen, id, docId, a);
+  assert.equal(historical.status, 201);
+  sql(`BEGIN;
+       INSERT INTO application_submissions(id,app_id,round_no,data,submitted_by)
+       SELECT '00000000-0000-0000-0000-000000000099','${id}',1,'{}'::jsonb,owner_id
+       FROM applications WHERE id='${id}';
+       INSERT INTO attachments(submission_id,app_id,schema_id,document_id,file_id)
+       VALUES ('00000000-0000-0000-0000-000000000099','${id}','${schema.data.id}','${docId}','${historical.data.fileId}');
+       COMMIT;`);
+  assert.equal((await fileDelete(historical.data.fileId, a)).status, 409,
+    "File của lần nộp trước không được xóa dù hồ sơ đang ở DRAFT");
   sql(`UPDATE applications SET status='SUBMITTED',draft_data=NULL WHERE id='${id}'`);
   assert.equal((await upload(citizen, id, docId, a)).status, 409);
-  console.log("PASS upload isolated integration: auth, ownership, pinned document, file checks, S3, DB, compensation");
+  assert.equal((await fileDelete(secondFile.id, a)).status, 409);
+  console.log("PASS authorization: submitted application and historical attachment remain protected");
+  console.log("PASS Task 5.4 isolated integration: upload regression, download, authorization, logical delete, reconciliation, concurrency and DB/S3 failure");
 }
 
 const keepAlive = setInterval(() => { }, 1000);
