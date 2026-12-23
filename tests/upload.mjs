@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { request as httpRequest } from "node:http";
 import { mkdtempSync, openSync, closeSync, readFileSync, unlinkSync, rmdirSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,24 +53,61 @@ const header = Buffer.alloc(13);
 header.writeUInt32BE(1, 0); header.writeUInt32BE(1, 4); header[8] = 8; header[9] = 6;
 const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", header),
 chunk("IDAT", deflateSync(Buffer.from([0, 20, 40, 60, 255]))), chunk("IEND", Buffer.alloc(0))]);
+const jpg = Buffer.from("/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAACAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD7V+C37O3wp1v4OeBNR1H4ZeDr/ULzQbC4ubu60C0klnle3Rnd3aMlmYkkknJJJNFFFf0xln+40P8ABH8keXiP40/V/mf/2Q==", "base64");
+function samplePdf() {
+  const content = "0 0 m 72 72 l S\n";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] /Contents 4 0 R >>",
+    `<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}endstream`
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = [];
+  for (const [index, object] of objects.entries()) {
+    offsets.push(Buffer.byteLength(pdf));
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(pdf);
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(pdf, "ascii");
+}
+const pdf = samplePdf();
 
 async function json(base, method, path, token, body, match) {
-  const response = await fetch(base + "/api/v1" + path, {
-    method,
-    signal: AbortSignal.timeout(60000),
-    headers: {
-      ...(token ? { Authorization: "Bearer " + token } : {}),
-      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-      ...(match ? { "If-Match": match } : {})
-    },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {})
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(base + "/api/v1" + path, {
+      method,
+      agent: false,
+      timeout: 60000,
+      headers: {
+        ...(token ? { Authorization: "Bearer " + token } : {}),
+        ...(payload !== undefined ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) } : {}),
+        ...(match ? { "If-Match": match } : {})
+      }
+    }, response => {
+      const chunks = [];
+      response.on("data", chunk => chunks.push(chunk));
+      response.on("error", error => reject(new Error(`${method} ${path}: response failed`, { cause: error })));
+      response.on("aborted", () => reject(new Error(`${method} ${path}: response aborted`)));
+      response.on("end", () => {
+        let data = {};
+        try { data = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { /* Response không có JSON. */ }
+        resolve({ status: response.statusCode, data });
+      });
+    });
+    request.on("timeout", () => request.destroy(new Error(`${method} ${path}: HTTP timeout`)));
+    request.on("error", error => reject(new Error(`${method} ${path}: connection failed`, { cause: error })));
+    request.end(payload);
   });
-  return { status: response.status, data: await response.json().catch(() => ({})) };
 }
-async function upload(base, appId, docId, token, bytes = png, name = "proof.png") {
+async function upload(base, appId, docId, token, bytes = png, name = "proof.png", mediaType = "image/png") {
   const body = new FormData();
   body.set("documentId", docId);
-  body.set("file", new Blob([bytes], { type: "image/png" }), name);
+  body.set("file", new Blob([bytes], { type: mediaType }), name);
   const response = await fetch(base + "/api/v1/applications/" + appId + "/files", {
     method: "POST",
     headers: token ? { Authorization: "Bearer " + token } : {}, body, signal: AbortSignal.timeout(80000)
@@ -135,7 +173,7 @@ async function run() {
   const document = {
     typeId: types[0], label: "Giấy tờ test", mode: "OPTIONAL", conditionJson: null,
     minFiles: 0, maxFiles: 2, maxFileSize: 4096,
-    allowedFormats: ["image/png", "application/pdf"], sourceRef: "TEST"
+    allowedFormats: ["image/png", "image/jpeg", "application/pdf"], sourceRef: "TEST"
   };
   const saved = await json(officer, "PUT", "/schemas/" + schema.data.id, manager,
     {
@@ -163,6 +201,7 @@ async function run() {
   assert.equal((await upload(citizen, id, docId, a, png, "../proof.png")).status, 400);
   assert.equal(sql(`SELECT count(*) FROM stored_files WHERE app_id='${id}'`), "0");
 
+  console.log("Đang kiểm thử upload: PNG");
   for (let n = 0; n < 2; n++) {
     const result = await upload(citizen, id, docId, a, png, `proof-${n}.png`);
     assert.equal(result.status, 201, JSON.stringify(result.data));
@@ -179,6 +218,32 @@ async function run() {
     } finally { try { unlinkSync(local); } catch { /* download failed */ } }
   }
   assert.equal(sql(`SELECT count(*) FROM stored_files WHERE app_id='${id}' AND media_type='image/png' AND size_bytes=${png.length} AND sha256='${hash(png)}' AND state='READY'`), "2");
+  console.log("PASS upload PNG: HTTP, READY, metadata và nội dung S3");
+  for (const { name, bytes, mediaType } of [
+    { name: "proof.pdf", bytes: pdf, mediaType: "application/pdf" },
+    { name: "proof.jpg", bytes: jpg, mediaType: "image/jpeg" }
+  ]) {
+    console.log(`Đang kiểm thử upload: ${mediaType} (${name})`);
+    const result = await upload(citizen, id, docId, a, bytes, name, mediaType);
+    assert.equal(result.status, 201, JSON.stringify(result.data));
+    assert.equal(result.data.state, "READY");
+    assert.equal(result.data.originalName, name);
+    assert.equal(result.data.mediaType, mediaType);
+    assert.equal(result.data.sizeBytes, bytes.length);
+    assert.equal(result.data.sha256, hash(bytes));
+    assert.equal(sql(`SELECT count(*) FROM stored_files WHERE id='${result.data.fileId}' AND app_id='${id}'
+      AND state='READY' AND original_name='${name}' AND media_type='${mediaType}'
+      AND size_bytes=${bytes.length} AND sha256='${hash(bytes)}'`), "1");
+    const key = sql(`SELECT object_key FROM stored_files WHERE id='${result.data.fileId}'`);
+    compose(["run", "--rm", "s3cli", "s3api", "head-object", "--bucket", "dkdn-local", "--key", key]);
+    const local = join(".local", `upload-test-${project}-${name}`);
+    try {
+      compose(["run", "--rm", "s3cli", "s3", "cp", `s3://dkdn-local/${key}`,
+        "/work/" + `upload-test-${project}-${name}`]);
+      assert.deepEqual(readFileSync(local), bytes);
+    } finally { try { unlinkSync(local); } catch { /* download failed */ } }
+    console.log(`PASS upload ${mediaType}: HTTP, READY, metadata và nội dung S3`);
+  }
   assert.equal(sql(`SELECT count(*) FROM draft_attachments WHERE app_id='${id}'`), "0");
   assert.equal(sql(`SELECT version FROM applications WHERE id='${id}'`), "0");
 
@@ -235,12 +300,18 @@ try {
   await run();
 } catch (error) {
   console.error(error.stack || error);
+  if (error.cause) console.error("Nguyên nhân kết nối:", error.cause);
   try {
     console.log(compose([
       "logs", "--no-color", "citizen-api"
     ]));
   } catch (logError) {
     console.error(logError.message);
+  }
+  try {
+    console.log("Officer API logs:\n" + compose(["logs", "--no-color", "--tail", "100", "officer-api"]));
+  } catch (logError) {
+    console.error("Không lấy được officer-api logs:", logError.message);
   }
   process.exitCode = 1;
 } finally {
