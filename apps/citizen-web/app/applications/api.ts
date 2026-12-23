@@ -1,9 +1,19 @@
+export type DocumentRule = {
+  id: string; label: string; mode: "REQUIRED" | "OPTIONAL" | "CONDITIONAL";
+  conditionJson: unknown; minFiles: number; maxFiles: number; maxFileSize: number;
+  allowedFormats: string[];
+};
+export type AttachedFile = {
+  documentId: string; fileId: string; originalName: string;
+  mediaType: string; sizeBytes: number; sha256: string;
+};
+export type UploadedFile = Omit<AttachedFile, "documentId"> & { state: string };
 export type Draft = {
   id: string; code: string; procedureCode: string; procedureName: string;
   schemaId: string; revisionNo: number; enterpriseName: string | null;
   status: string; version: number; updatedAt: string;
   schemaJson: { display: string; components: Array<{ type: string; validate?: { minLength?: number }; initEmpty?: boolean }> };
-  data: Record<string, unknown>; files: unknown[];
+  data: Record<string, unknown>; files: AttachedFile[]; documents: DocumentRule[];
 };
 
 export type Summary = Pick<Draft, "id" | "code" | "procedureName" | "enterpriseName" | "status" | "updatedAt">;

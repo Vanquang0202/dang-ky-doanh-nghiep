@@ -6,12 +6,16 @@ import Link from "next/link";
 import Script from "next/script";
 import { preinit } from "react-dom";
 import { useSession } from "../../../../../libs/portal/session";
-import { Draft, request, errorText } from "../api";
+import { AttachedFile, DocumentRule, Draft, UploadedFile, request, errorText } from "../api";
+import Documents from "./Documents";
 import "../style.css";
 
 type Renderer = { destroy: () => void; submission: { data: Record<string, unknown> }; setSubmission: (value: { data: Record<string, unknown> }) => Promise<unknown>; on: (event: string, handler: () => void) => void };
 type Formio = { createForm: (element: HTMLElement, schema: object, options: object) => Promise<Renderer> };
 type HttpError = { status?: number };
+const fileKeys = (files: AttachedFile[]) => JSON.stringify(files
+  .map(file => ({ documentId: file.documentId, fileId: file.fileId }))
+  .sort((a, b) => `${a.documentId}/${a.fileId}`.localeCompare(`${b.documentId}/${b.fileId}`)));
 
 export default function DraftPage() {
   const { id } = useParams<{ id: string }>();
@@ -26,13 +30,25 @@ export default function DraftPage() {
   const [reloading, setReloading] = useState(false);
   const [message, setMessage] = useState("Đang tải hồ sơ…");
   const [stale, setStale] = useState(false);
+  const [documents, setDocuments] = useState<DocumentRule[] | null>();
+  const [selectedFiles, setSelectedFiles] = useState<AttachedFile[]>([]);
+  const [fileErrors, setFileErrors] = useState<Record<string, string>>({});
+  const [uploadingId, setUploadingId] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const renderer = useRef<Renderer | null>(null);
   const saved = useRef("{}");
+  const savedFiles = useRef("[]");
+  const filesRef = useRef<AttachedFile[]>([]);
+  const fileBusyRef = useRef(false);
   const dirtyRef = useRef(false);
   const backGuardRef = useRef(false);
   const busyRef = useRef(false);
   const url = "/api/v1/applications/" + encodeURIComponent(id);
+
+  const hasUnsaved = useCallback(() =>
+    (renderer.current !== null && JSON.stringify(renderer.current.submission.data) !== saved.current)
+      || fileKeys(filesRef.current) !== savedFiles.current, []);
 
   const markDirty = useCallback((value: boolean) => {
     if (value && !backGuardRef.current) {
@@ -48,6 +64,10 @@ export default function DraftPage() {
     setMessage("Đang tải hồ sơ…");
     try {
       const result = await request<Draft>(url, token);
+      const attached = result.body.files || [];
+      filesRef.current = attached; savedFiles.current = fileKeys(attached);
+      setSelectedFiles(attached); setDocuments(result.body.documents);
+      setFileErrors({});
       setDraft(result.body); setEtag(result.etag); setStale(false); markDirty(false); setMessage("");
     } catch (error) {
       setMessage(errorText(error));
@@ -74,26 +94,23 @@ export default function DraftPage() {
         if (!active) { instance.destroy(); return; }
         renderer.current = instance;
         saved.current = JSON.stringify(instance.submission.data);
-        markDirty(false); setMounted(true);
+        markDirty(hasUnsaved()); setMounted(true);
         if (host.current) host.current.inert = false;
         setReloading(false);
-        instance.on("change", () => { if (active) markDirty(JSON.stringify(instance.submission.data) !== saved.current); });
+        instance.on("change", () => { if (active) markDirty(hasUnsaved()); });
       })
       .catch(() => { if (active) { setMessage("Không thể hiển thị biểu mẫu của hồ sơ."); setReloading(false); } });
     return () => { active = false; renderer.current?.destroy(); renderer.current = null; setMounted(false); element.remove(); };
-  }, [draft, ready, markDirty]);
+  }, [draft, ready, markDirty, hasUnsaved]);
 
   useEffect(() => {
     if (window.history.state?.draftBackGuard === id) backGuardRef.current = true;
     const beforeUnload = (event: BeforeUnloadEvent) => { if (dirtyRef.current) { event.preventDefault(); event.returnValue = ""; } };
     const navigate = (event: MouseEvent) => {
-      const hasUnsavedChanges = renderer.current
-        ? JSON.stringify(renderer.current.submission.data) !== saved.current
-        : dirtyRef.current;
-
-      if (!hasUnsavedChanges) return;
+      if (!hasUnsaved()) return;
       const target = event.target as Element;
       const link = target.closest("a[href]") as HTMLAnchorElement | null;
+      if (link?.hasAttribute("download")) return;
       const logout = target.closest(
         "button.dk-sidebar-logout,button.dk-topbar-logout,button.profile-logout,button[title='Đăng xuất'],button[aria-label='Đăng xuất']"
       );
@@ -106,10 +123,7 @@ export default function DraftPage() {
       if (!backGuardRef.current || window.location.pathname !== `/applications/${id}`) return;
       backGuardRef.current = false;
       event.stopImmediatePropagation();
-      const hasUnsavedChanges = renderer.current
-        ? JSON.stringify(renderer.current.submission.data) !== saved.current
-        : dirtyRef.current;
-      if (hasUnsavedChanges && !window.confirm("Bạn có thay đổi chưa lưu. Bạn có muốn rời khỏi trang không?")) {
+      if (hasUnsaved() && !window.confirm("Bạn có thay đổi chưa lưu. Bạn có muốn rời khỏi trang không?")) {
         window.history.pushState({ ...window.history.state, draftBackGuard: id }, "", window.location.href);
         backGuardRef.current = true;
         return;
@@ -121,19 +135,22 @@ export default function DraftPage() {
     document.addEventListener("click", navigate, true);
     window.addEventListener("popstate", back, true);
     return () => { window.removeEventListener("beforeunload", beforeUnload); document.removeEventListener("click", navigate, true); window.removeEventListener("popstate", back, true); };
-  }, [id, markDirty]);
+  }, [id, markDirty, hasUnsaved]);
 
   async function save() {
-    if (!draft || !token || !etag || !renderer.current || busyRef.current || stale || reloading) return;
+    if (!draft || !token || !etag || !renderer.current || busyRef.current || fileBusyRef.current || stale || reloading) return;
     const data = renderer.current.submission.data;
     const snapshot = JSON.stringify(data);
+    const filesSnapshot = [...filesRef.current];
     busyRef.current = true; setBusy(true); setMessage("");
     try {
-      const result = await request<Draft>(url + "/draft", token, { method: "PUT", headers: { "If-Match": etag }, body: JSON.stringify({ data, files: [] }) });
+      const result = await request<Draft>(url + "/draft", token, { method: "PUT", headers: { "If-Match": etag },
+        signal: AbortSignal.timeout(60000),
+        body: JSON.stringify({ data, files: filesSnapshot.map(file => ({ documentId: file.documentId, fileId: file.fileId })) }) });
       setEtag(result.etag);
-      // A field can change while the request is in flight; keep those edits dirty.
       saved.current = snapshot;
-      markDirty(JSON.stringify(renderer.current?.submission.data) !== snapshot);
+      savedFiles.current = fileKeys(filesSnapshot);
+      markDirty(hasUnsaved());
       setMessage("Đã lưu bản nháp.");
     } catch (error) {
       if ((error as HttpError).status === 412 || (error as { body?: { code?: string } }).body?.code === "NOT_EDITABLE") setStale(true);
@@ -143,20 +160,82 @@ export default function DraftPage() {
   }
 
   function reload() {
-    if (reloading || busyRef.current) return;
-
-    const hasUnsavedChanges = renderer.current
-      ? JSON.stringify(renderer.current.submission.data) !== saved.current
-      : dirtyRef.current;
+    if (reloading || busyRef.current || fileBusyRef.current) return;
 
     if (
-      hasUnsavedChanges &&
+      hasUnsaved() &&
       !window.confirm("Tải lại sẽ bỏ thay đổi chưa lưu. Bạn có muốn tiếp tục không?")
     ) return;
 
     setReloading(true);
     if (host.current) host.current.inert = true;
     void load();
+  }
+
+  function removeFile(fileId: string) {
+    if (draft?.status !== "DRAFT" || busyRef.current || fileBusyRef.current || reloading || stale) return;
+    const next = filesRef.current.filter(file => file.fileId !== fileId);
+    filesRef.current = next; setSelectedFiles(next); markDirty(hasUnsaved());
+  }
+
+  async function uploadFile(document: DocumentRule, file: File, replaceId?: string) {
+    if (!token || !draft || draft.status !== "DRAFT" || busyRef.current || fileBusyRef.current || reloading || stale) return;
+    const extension = file.name.toLowerCase().split(".").at(-1);
+    const mediaType = extension === "pdf" ? "application/pdf" : extension === "jpg" || extension === "jpeg"
+      ? "image/jpeg" : extension === "png" ? "image/png" : "";
+    const error = !document.allowedFormats.includes(mediaType) ? "Định dạng file không được phép." :
+      file.size === 0 ? "File không được để trống." :
+        file.size > document.maxFileSize ? "File vượt dung lượng cho phép." :
+          !replaceId && filesRef.current.filter(item => item.documentId === document.id).length >= document.maxFiles
+            ? "Đã đạt số file tối đa." : "";
+    if (error) { setFileErrors(previous => ({ ...previous, [document.id]: error })); return; }
+    fileBusyRef.current = true; setUploadingId(document.id);
+    setFileErrors(previous => ({ ...previous, [document.id]: "" }));
+    try {
+      const body = new FormData();
+      body.set("documentId", document.id); body.set("file", file);
+      const response = await fetch(url + "/files", {
+        method: "POST", headers: { Authorization: `Bearer ${token}` }, body,
+        signal: AbortSignal.timeout(80000),
+      });
+      const uploaded = await response.json().catch(() => ({})) as UploadedFile & { message?: string };
+      if (!response.ok) throw Object.assign(new Error(uploaded.message || `HTTP ${response.status}`),
+        { status: response.status, body: uploaded });
+      if (uploaded.state !== "READY" || !uploaded.fileId) throw new Error("File chưa sẵn sàng. Vui lòng kiểm tra lại trước khi lưu.");
+      const attached = { documentId: document.id, fileId: uploaded.fileId,
+        originalName: uploaded.originalName, mediaType: uploaded.mediaType,
+        sizeBytes: uploaded.sizeBytes, sha256: uploaded.sha256 };
+      const next = replaceId ? filesRef.current.map(item => item.fileId === replaceId ? attached : item)
+        : [...filesRef.current, attached];
+      filesRef.current = next; setSelectedFiles(next); markDirty(hasUnsaved());
+    } catch (cause) {
+      const message = cause instanceof Error && cause.message.startsWith("File chưa sẵn sàng")
+        ? cause.message : errorText(cause);
+      setFileErrors(previous => ({ ...previous, [document.id]: message }));
+      if ((cause as HttpError).status === 401) update(null);
+    } finally { fileBusyRef.current = false; setUploadingId(null); }
+  }
+
+  async function downloadFile(file: AttachedFile) {
+    if (!token || fileBusyRef.current || busyRef.current || reloading) return;
+    fileBusyRef.current = true; setDownloadingId(file.fileId);
+    setMessage("");
+    try {
+      const response = await fetch(url + "/files/" + encodeURIComponent(file.fileId) + "/content",
+        { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(60000) });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw Object.assign(new Error(body.message || `HTTP ${response.status}`), { status: response.status, body });
+      }
+      const objectUrl = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = objectUrl; link.download = file.originalName; document.body.appendChild(link);
+      link.click(); link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+    } catch (cause) {
+      setMessage(errorText(cause));
+      if ((cause as HttpError).status === 401) update(null);
+    } finally { fileBusyRef.current = false; setDownloadingId(null); }
   }
 
   preinit("/formio.css", { as: "style" });
@@ -167,7 +246,10 @@ export default function DraftPage() {
     {message && <p role={stale ? "alert" : "status"} className="draft-message">{message}</p>}
     {stale && <button type="button" onClick={reload} disabled={reloading}>{reloading ? "Đang tải lại…" : "Tải lại hồ sơ"}</button>}
     {draft && <><div className="draft-renderer" ref={host} />
-      {draft.status === "DRAFT" && <div className="draft-toolbar"><button type="button" onClick={save} disabled={!mounted || busy || stale || reloading}>{busy ? "Đang lưu…" : "Lưu bản nháp"}</button><span>{dirty ? "Có thay đổi chưa lưu" : "Đã đồng bộ"}</span></div>}
+      <Documents documents={documents} files={selectedFiles} editable={draft.status === "DRAFT" && !stale && !reloading}
+        busy={busy || reloading || uploadingId !== null || downloadingId !== null} uploadingId={uploadingId} errors={fileErrors}
+        onUpload={uploadFile} onRemove={removeFile} onDownload={downloadFile} />
+      {draft.status === "DRAFT" && <div className="draft-toolbar"><button type="button" onClick={save} disabled={!mounted || busy || uploadingId !== null || downloadingId !== null || stale || reloading}>{busy ? "Đang lưu…" : "Lưu bản nháp"}</button><span>{dirty ? "Có thay đổi chưa lưu" : "Đã đồng bộ"}</span></div>}
       {draft.status !== "DRAFT" && <p role="status">Hồ sơ hiện không ở trạng thái cho phép chỉnh sửa.</p>}
     </>}
   </div>;
