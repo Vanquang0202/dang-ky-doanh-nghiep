@@ -20,11 +20,18 @@ public final class Applications {
                          UUID schemaId, int revisionNo, String enterpriseName, String status,
                          long version, Integer latestRound, List<String> allowedActions,
                          Instant createdAt, Instant updatedAt, String sourceRef,
-                         JsonNode schemaJson, JsonNode data, List<AttachedFile> files) {
+                         JsonNode schemaJson, JsonNode data, List<AttachedFile> files,
+                         JsonNode documents) {
         public Detail withFiles(List<AttachedFile> attached) {
             return new Detail(id, code, procedureCode, procedureName, schemaId, revisionNo,
                     enterpriseName, status, version, latestRound, allowedActions, createdAt,
-                    updatedAt, sourceRef, schemaJson, data, attached);
+                    updatedAt, sourceRef, schemaJson, data, attached, documents);
+        }
+
+        public Detail withDocuments(JsonNode rules) {
+            return new Detail(id, code, procedureCode, procedureName, schemaId, revisionNo,
+                    enterpriseName, status, version, latestRound, allowedActions, createdAt,
+                    updatedAt, sourceRef, schemaJson, data, files, rules);
         }
     }
 

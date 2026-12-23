@@ -132,9 +132,15 @@ async function run() {
     },
   ];
   const schemaJson = { display: "form", components };
+  const typeId = sql("SELECT id FROM document_types ORDER BY code LIMIT 1");
+  const documentV1 = {
+    typeId, label: "Giấy tờ phiên bản 1", mode: "REQUIRED", conditionJson: null,
+    minFiles: 1, maxFiles: 2, maxFileSize: 4096,
+    allowedFormats: ["application/pdf"], sourceRef: "TEST"
+  };
   const draft = (await o("POST", "/procedures/P01/schemas", {}, undefined, 201)).data;
   const savedSchema = (await o("PUT", "/schemas/" + draft.id,
-    { schemaJson, documents: [], sourceRef: "TEST" }, '"0"', 200)).data;
+    { schemaJson, documents: [documentV1], sourceRef: "TEST" }, '"0"', 200)).data;
   const v1 = (await o("POST", "/schemas/" + draft.id + "/publish",
     { expectedPublishedId: null }, '"' + savedSchema.version + '"', 200)).data;
   assert.equal(v1.revisionNo, 1);
@@ -152,6 +158,9 @@ async function run() {
   assert.equal(created.location, "/api/v1/applications/" + id);
   assert.equal(created.data.revisionNo, 1);
   assert.deepEqual(created.data.data, {});
+  assert.equal(created.data.documents.length, 1);
+  assert.equal(created.data.documents[0].label, documentV1.label);
+  const pinnedDocumentId = created.data.documents[0].id;
   assert.equal(sql(`SELECT count(*) FROM application_status_history WHERE app_id='${id}' AND action='CREATE'`), "1");
   assert.equal(sql("SELECT count(*) FROM application_submissions"), "0");
 
@@ -240,7 +249,7 @@ async function run() {
     "PUT", "/schemas/" + clone.id,
     {
       schemaJson: legacySchema,
-      documents: [],
+      documents: [{ ...documentV1, label: "Giấy tờ phiên bản 2", maxFiles: 3 }],
       sourceRef: "TEST"
     },
     '"' + clone.version + '"', 200
@@ -254,10 +263,20 @@ async function run() {
   assert.equal(race[1].status, 200, JSON.stringify(race[1].data));
   assert.ok([201, 409].includes(race[0].status));
   if (race[0].status === 201) assert.equal(race[0].data.schemaId, v1.id);
+  const pinnedDetail = (await c("GET", path, a, undefined, undefined, 200)).data;
+  assert.equal(pinnedDetail.schemaId, v1.id);
+  assert.equal(pinnedDetail.documents.length, 1);
+  assert.equal(pinnedDetail.documents[0].id, pinnedDocumentId);
+  assert.equal(pinnedDetail.documents[0].label, documentV1.label);
+  assert.equal(pinnedDetail.documents[0].maxFiles, documentV1.maxFiles);
+  assert.deepEqual(pinnedDetail.documents[0].allowedFormats, documentV1.allowedFormats);
   await c("POST", "/applications", a, { procedureCode: "P01", schemaId: v1.id }, undefined, 409);
   const newest = (await c("POST", "/applications", a,
     { procedureCode: "P01", schemaId: clone.id }, undefined, 201)).data;
   assert.equal(newest.revisionNo, 2);
+  assert.equal(newest.documents[0].label, "Giấy tờ phiên bản 2");
+  assert.equal(newest.documents[0].maxFiles, 3);
+  assert.notEqual(newest.documents[0].id, pinnedDocumentId);
   const legacyPath = "/applications/" + newest.id;
 
   const legacySaved = await c(
