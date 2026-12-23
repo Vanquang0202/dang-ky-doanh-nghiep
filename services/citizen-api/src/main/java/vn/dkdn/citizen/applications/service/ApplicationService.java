@@ -9,7 +9,13 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -17,6 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.dkdn.citizen.applications.dto.Applications.*;
 import vn.dkdn.citizen.applications.exception.ApplicationException;
 import vn.dkdn.citizen.applications.repository.ApplicationRepository;
+import vn.dkdn.citizen.applications.repository.ApplicationRepository.DraftLink;
+import vn.dkdn.citizen.applications.repository.ApplicationRepository.DocumentRule;
 import vn.dkdn.citizen.forms.InputValidator;
 import vn.dkdn.domain.ApplicationStatus;
 import java.time.format.DateTimeParseException;
@@ -81,21 +89,18 @@ public class ApplicationService {
         return new Page(page, next);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Detail detail(UUID owner, UUID id) {
         return repo.find(owner, id).orElseThrow(this::missing);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Detail save(UUID owner, UUID id, String match, String body) {
-        Detail current = detail(owner, id);
+        Detail current = repo.lock(owner, id).orElseThrow(this::missing);
         long expected = version(match);
         JsonNode request = parse(body);
         if (request.size() != 2 || !request.path("data").isObject() || !request.path("files").isArray())
             throw bad("INVALID_REQUEST", "Cần data dạng object và files dạng array.");
-        if (!request.path("files").isEmpty())
-            throw new ApplicationException(422, "FILES_NOT_SUPPORTED",
-                    "Task này chưa hỗ trợ gắn file; files phải là mảng rỗng.");
 
         if (!"DRAFT".equals(current.status()))
             throw new ApplicationException(409, "NOT_EDITABLE", "Hồ sơ không còn ở trạng thái nháp.");
@@ -105,6 +110,7 @@ public class ApplicationService {
         var issues = InputValidator.validateDraft(current.schemaJson(), data);
         if (!issues.isEmpty())
             throw new ApplicationException(422, "VALIDATION_FAILED", "Dữ liệu nháp không hợp lệ.", issues);
+        List<DraftLink> links = validateFiles(id, current.schemaId(), request.path("files"));
         String name = enterpriseName(current.schemaJson(), data);
         if (repo.saveDraft(owner, id, expected, data, name) != 1) {
             Detail latest = detail(owner, id);
@@ -112,7 +118,52 @@ public class ApplicationService {
                 throw new ApplicationException(409, "NOT_EDITABLE", "Hồ sơ không còn ở trạng thái nháp.");
             throw stale();
         }
+        repo.replaceDraftFiles(id, current.schemaId(), links);
         return detail(owner, id);
+    }
+
+    private List<DraftLink> validateFiles(UUID appId, UUID schemaId, JsonNode input) {
+        Map<UUID, DocumentRule> rules = new HashMap<>();
+        for (DocumentRule rule : repo.documentRules(schemaId)) rules.put(rule.id(), rule);
+        Map<UUID, Integer> counts = new HashMap<>();
+        Set<UUID> uniqueFiles = new HashSet<>();
+        List<DraftLink> links = new ArrayList<>();
+        for (JsonNode item : input) {
+            if (!item.isObject() || item.size() != 2 || !item.path("documentId").isTextual()
+                    || !item.path("fileId").isTextual())
+                throw new ApplicationException(422, "INVALID_FILE_REFERENCE",
+                        "Mỗi file cần documentId và fileId hợp lệ.");
+            UUID documentId = fileUuid(item.path("documentId").asText());
+            UUID fileId = fileUuid(item.path("fileId").asText());
+            DocumentRule rule = rules.get(documentId);
+            if (rule == null)
+                throw new ApplicationException(422, "INVALID_DOCUMENT", "Giấy tờ không thuộc phiên bản biểu mẫu của hồ sơ.");
+            if (!uniqueFiles.add(fileId))
+                throw new ApplicationException(422, "DUPLICATE_FILE", "Một file không được gắn nhiều lần.");
+            if (counts.merge(documentId, 1, Integer::sum) > rule.maxFiles())
+                throw new ApplicationException(422, "TOO_MANY_FILES", "Số file vượt giới hạn của loại giấy tờ.");
+            links.add(new DraftLink(documentId, fileId));
+        }
+        links.sort(Comparator.comparing(DraftLink::fileId));
+        for (DraftLink link : links) {
+            var file = repo.lockFile(appId, link.fileId()).orElseThrow(() ->
+                    new ApplicationException(422, "INVALID_FILE", "File không thuộc hồ sơ."));
+            if (!"READY".equals(file.state()) || file.purgeAt() != null || file.deletedAt() != null)
+                throw new ApplicationException(422, "FILE_NOT_READY", "File chưa sẵn sàng hoặc đã bị xóa.");
+            DocumentRule rule = rules.get(link.documentId());
+            if (!rule.formats().contains(file.mediaType()))
+                throw new ApplicationException(422, "FILE_FORMAT", "Định dạng file không được phép cho loại giấy tờ.");
+            if (file.sizeBytes() > rule.maxFileSize())
+                throw new ApplicationException(422, "FILE_TOO_LARGE", "File vượt dung lượng của loại giấy tờ.");
+        }
+        return links;
+    }
+
+    private UUID fileUuid(String text) {
+        try { return UUID.fromString(text); }
+        catch (IllegalArgumentException error) {
+            throw new ApplicationException(422, "INVALID_FILE_REFERENCE", "documentId hoặc fileId không hợp lệ.");
+        }
     }
 
     private String enterpriseName(JsonNode schema, JsonNode data) {

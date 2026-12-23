@@ -8,17 +8,23 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import vn.dkdn.citizen.applications.dto.Applications.Detail;
+import vn.dkdn.citizen.applications.dto.Applications.AttachedFile;
 import vn.dkdn.citizen.applications.dto.Applications.Summary;
 
 @Repository
 public class ApplicationRepository {
     public record PublishedSchema(UUID id, int revisionNo, JsonNode schemaJson) {}
+    public record DraftLink(UUID documentId, UUID fileId) {}
+    public record DocumentRule(UUID id, int maxFiles, long maxFileSize, List<String> formats) {}
+    public record StoredFile(UUID id, UUID appId, String state, Instant purgeAt,
+                             Instant deletedAt, String mediaType, long sizeBytes) {}
 
     private static final String SELECT = """
             SELECT a.id,a.code,a.schema_id,a.enterprise_name,a.status::text AS status,
@@ -66,7 +72,57 @@ public class ApplicationRepository {
 
     public Optional<Detail> find(UUID owner, UUID id) {
         return db.sql(SELECT + " WHERE a.id=? AND a.owner_id=?")
+                .params(id, owner).query((rs, n) -> detail(rs)).optional()
+                .map(detail -> detail.withFiles(attachedFiles(id)));
+    }
+
+    public Optional<Detail> lock(UUID owner, UUID id) {
+        return db.sql(SELECT + " WHERE a.id=? AND a.owner_id=? FOR UPDATE OF a")
                 .params(id, owner).query((rs, n) -> detail(rs)).optional();
+    }
+
+    public List<DocumentRule> documentRules(UUID schemaId) {
+        return db.sql("""
+                SELECT id,max_files,max_file_size,allowed_formats FROM procedure_documents
+                WHERE schema_id=?
+                """).param(schemaId).query((rs, n) -> new DocumentRule(
+                rs.getObject("id", UUID.class), rs.getInt("max_files"), rs.getLong("max_file_size"),
+                Arrays.asList((String[]) rs.getArray("allowed_formats").getArray()))).list();
+    }
+
+    public Optional<StoredFile> lockFile(UUID appId, UUID fileId) {
+        return db.sql("""
+                SELECT id,app_id,state,media_type,size_bytes,purge_at,deleted_at
+                FROM stored_files WHERE id=? AND app_id=? FOR UPDATE
+                """).params(fileId, appId).query((rs, n) -> new StoredFile(
+                rs.getObject("id", UUID.class), rs.getObject("app_id", UUID.class),
+                rs.getString("state"), timestamp(rs, "purge_at"), timestamp(rs, "deleted_at"),
+                rs.getString("media_type"), rs.getLong("size_bytes"))).optional();
+    }
+
+    public void replaceDraftFiles(UUID appId, UUID schemaId, List<DraftLink> files) {
+        db.sql("DELETE FROM draft_attachments WHERE app_id=?").param(appId).update();
+        for (DraftLink file : files)
+            db.sql("""
+                    INSERT INTO draft_attachments(app_id,schema_id,document_id,file_id)
+                    VALUES (?,?,?,?)
+                    """).params(appId, schemaId, file.documentId(), file.fileId()).update();
+    }
+
+    private List<AttachedFile> attachedFiles(UUID appId) {
+        return db.sql("""
+                SELECT d.document_id,d.file_id,f.original_name,f.media_type,f.size_bytes,f.sha256
+                FROM draft_attachments d JOIN stored_files f ON f.id=d.file_id
+                WHERE d.app_id=? ORDER BY d.document_id,d.file_id
+                """).param(appId).query((rs, n) -> new AttachedFile(
+                rs.getObject("document_id", UUID.class), rs.getObject("file_id", UUID.class),
+                rs.getString("original_name"), rs.getString("media_type"),
+                rs.getLong("size_bytes"), rs.getString("sha256"))).list();
+    }
+
+    private Instant timestamp(ResultSet rs, String column) throws SQLException {
+        Timestamp value = rs.getTimestamp(column);
+        return value == null ? null : value.toInstant();
     }
 
     public List<Summary> list(UUID owner, String status, Instant cursorTime, UUID cursorId, int limit) {

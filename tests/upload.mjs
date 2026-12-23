@@ -110,11 +110,32 @@ async function upload(base, appId, docId, token, bytes = png, name = "proof.png"
   const body = new FormData();
   body.set("documentId", docId);
   body.set("file", new Blob([bytes], { type: mediaType }), name);
-  const response = await fetch(base + "/api/v1/applications/" + appId + "/files", {
-    method: "POST",
-    headers: token ? { Authorization: "Bearer " + token } : {}, body, signal: AbortSignal.timeout(80000)
+  const prepared = new Request(base + "/api/v1/applications/" + appId + "/files",
+    { method: "POST", body });
+  const payload = Buffer.from(await prepared.arrayBuffer());
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(prepared.url, {
+      method: "POST", agent: false, timeout: 80000,
+      headers: {
+        ...(token ? { Authorization: "Bearer " + token } : {}),
+        "Content-Type": prepared.headers.get("content-type"),
+        "Content-Length": payload.length
+      }
+    }, response => {
+      const chunks = [];
+      response.on("data", chunk => chunks.push(chunk));
+      response.on("error", error => reject(new Error("Upload response failed", { cause: error })));
+      response.on("aborted", () => reject(new Error("Upload response aborted")));
+      response.on("end", () => {
+        let data = {};
+        try { data = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { /* Response không có JSON. */ }
+        resolve({ status: response.statusCode, data });
+      });
+    });
+    request.on("timeout", () => request.destroy(new Error("Upload HTTP timeout")));
+    request.on("error", error => reject(new Error(`Upload connection failed: ${prepared.url}`, { cause: error })));
+    request.end(payload);
   });
-  return { status: response.status, data: await response.json().catch(() => ({})) };
 }
 async function ready(base) {
   console.log("Checking API:", base);
@@ -173,8 +194,8 @@ async function run() {
   const schema = await json(officer, "POST", "/procedures/P01/schemas", manager, {});
   assert.equal(schema.status, 201);
   const document = {
-    typeId: types[0], label: "Giấy tờ test", mode: "OPTIONAL", conditionJson: null,
-    minFiles: 0, maxFiles: 2, maxFileSize: 4096,
+    typeId: types[0], label: "Giấy tờ test", mode: "REQUIRED", conditionJson: null,
+    minFiles: 1, maxFiles: 2, maxFileSize: 4096,
     allowedFormats: ["image/png", "image/jpeg", "application/pdf"], sourceRef: "TEST"
   };
   const saved = await json(officer, "PUT", "/schemas/" + schema.data.id, manager,
@@ -188,10 +209,21 @@ async function run() {
   assert.equal(published.status, 200, JSON.stringify(published.data));
   const form = await json(citizen, "GET", "/procedures/P01", a);
   assert.equal(form.status, 200);
+  assert.ok(form.data.schemaJson.components.some(field =>
+    field.type === "textfield" && field.key === "enterpriseName"),
+  "Payload rollback phải dùng trường thuộc schema test");
   const docId = form.data.documents[0].id;
   const app = await json(citizen, "POST", "/applications", a, { procedureCode: "P01", schemaId: schema.data.id });
   assert.equal(app.status, 201);
   const id = app.data.id;
+  const draftPath = "/applications/" + id + "/draft";
+  const link = fileId => ({ documentId: docId, fileId });
+  const saveDraft = (files, version, data = {}) =>
+    json(citizen, "PUT", draftPath, a, { data, files }, '"' + version + '"');
+  const emptyDraft = await saveDraft([], 0);
+  assert.equal(emptyDraft.status, 200, "Nháp được lưu khi thiếu giấy tờ bắt buộc");
+  assert.equal(emptyDraft.data.version, 1);
+  assert.deepEqual(emptyDraft.data.files, []);
   const fileUrl = "/api/v1/applications/" + id + "/files";
   const fileGet = (path, token) => fetch(citizen + fileUrl + path,
     { headers: token ? { Authorization: "Bearer " + token } : {}, signal: AbortSignal.timeout(60000) });
@@ -240,6 +272,7 @@ async function run() {
   }
   assert.equal(sql(`SELECT count(*) FROM stored_files WHERE app_id='${id}' AND media_type='image/png' AND size_bytes=${png.length} AND sha256='${hash(png)}' AND state='READY'`), "2");
   console.log("PASS upload PNG: HTTP, READY, metadata và nội dung S3");
+  let pdfFileId;
   for (const { name, bytes, mediaType } of [
     { name: "proof.pdf", bytes: pdf, mediaType: "application/pdf" },
     { name: "proof.jpg", bytes: jpg, mediaType: "image/jpeg" }
@@ -252,6 +285,7 @@ async function run() {
     assert.equal(result.data.mediaType, mediaType);
     assert.equal(result.data.sizeBytes, bytes.length);
     assert.equal(result.data.sha256, hash(bytes));
+    if (name === "proof.pdf") pdfFileId = result.data.fileId;
     assert.equal(sql(`SELECT count(*) FROM stored_files WHERE id='${result.data.fileId}' AND app_id='${id}'
       AND state='READY' AND original_name='${name}' AND media_type='${mediaType}'
       AND size_bytes=${bytes.length} AND sha256='${hash(bytes)}'`), "1");
@@ -266,7 +300,7 @@ async function run() {
     console.log(`PASS upload ${mediaType}: HTTP, READY, metadata và nội dung S3`);
   }
   assert.equal(sql(`SELECT count(*) FROM draft_attachments WHERE app_id='${id}'`), "0");
-  assert.equal(sql(`SELECT version FROM applications WHERE id='${id}'`), "0");
+  assert.equal(sql(`SELECT version FROM applications WHERE id='${id}'`), "1");
   console.log("PASS upload regression: object, metadata, checksum and draft isolation");
   const listing = await fileGet("", a);
   assert.equal(listing.status, 200);
@@ -288,8 +322,62 @@ async function run() {
   console.log("PASS download: metadata, headers, content and SHA-256");
   console.log("PASS authorization: owner, other citizen and anonymous access");
   assert.equal((await fileDelete(firstFile.id, b)).status, 404);
-  sql(`INSERT INTO draft_attachments(app_id,schema_id,document_id,file_id)
-       VALUES ('${id}','${schema.data.id}','${docId}','${secondFile.id}')`);
+  const attached = await saveDraft([link(secondFile.id)], 1);
+  assert.equal(attached.status, 200, JSON.stringify(attached.data));
+  assert.equal(attached.data.version, 2);
+  assert.equal(attached.data.files[0].fileId, secondFile.id);
+  assert.equal(attached.data.files[0].documentId, docId);
+  assert.deepEqual((await json(citizen, "GET", "/applications/" + id, a)).data.files,
+    attached.data.files);
+  assert.equal(sql(`SELECT count(*) FROM draft_attachments WHERE app_id='${id}'`), "1");
+  assert.equal((await saveDraft([link(secondFile.id)], 1)).status, 412);
+  assert.equal((await json(citizen, "PUT", draftPath, b,
+    { data: {}, files: [link(secondFile.id)] }, '"2"')).status, 404);
+  assert.equal((await saveDraft([{ documentId: schema.data.id, fileId: firstFile.id }], 2)).status, 422);
+  assert.equal((await saveDraft([link(secondFile.id), link(secondFile.id)], 2)).status, 422);
+  assert.equal((await saveDraft([link(firstFile.id), link(secondFile.id), link(pdfFileId)], 2)).status, 422);
+  const otherApp = await json(citizen, "POST", "/applications", a,
+    { procedureCode: "P01", schemaId: schema.data.id });
+  assert.equal(otherApp.status, 201);
+  const otherFile = await upload(citizen, otherApp.data.id, docId, a);
+  assert.equal(otherFile.status, 201);
+  assert.equal((await saveDraft([link(otherFile.data.fileId)], 2)).status, 422);
+  for (const state of ["PENDING", "FAILED"]) {
+    sql(`UPDATE stored_files SET state='${state}' WHERE id='${firstFile.id}'`);
+    assert.equal((await saveDraft([link(firstFile.id)], 2)).status, 422);
+  }
+  sql(`UPDATE stored_files SET state='READY',media_type='application/octet-stream' WHERE id='${firstFile.id}'`);
+  assert.equal((await saveDraft([link(firstFile.id)], 2)).status, 422);
+  sql(`UPDATE stored_files SET media_type='image/png',size_bytes=4097 WHERE id='${firstFile.id}'`);
+  assert.equal((await saveDraft([link(firstFile.id)], 2)).status, 422);
+  sql(`UPDATE stored_files SET size_bytes=${png.length} WHERE id='${firstFile.id}'`);
+  sql(`CREATE SEQUENCE test_attach_probe;
+       GRANT USAGE ON SEQUENCE test_attach_probe TO citizen_api;
+       CREATE FUNCTION test_fail_attach() RETURNS trigger LANGUAGE plpgsql AS $$
+       BEGIN IF NEW.file_id='${firstFile.id}' THEN
+         PERFORM nextval('test_attach_probe');
+         RAISE EXCEPTION 'test attach failure'; END IF;
+       RETURN NEW; END $$;
+       CREATE TRIGGER test_fail_attach BEFORE INSERT ON draft_attachments
+       FOR EACH ROW EXECUTE FUNCTION test_fail_attach();`);
+  const failedSave = await saveDraft([link(secondFile.id), link(firstFile.id)], 2,
+    { enterpriseName: "Không được lưu" });
+  assert.ok(failedSave.status >= 500);
+  assert.equal(sql("SELECT last_value FROM test_attach_probe"), "1",
+    "Request phải vượt qua InputValidator và chạm trigger INSERT draft_attachments");
+  assert.equal(sql(`SELECT version FROM applications WHERE id='${id}'`), "2");
+  assert.equal(sql(`SELECT draft_data::text FROM applications WHERE id='${id}'`), "{}");
+  assert.equal(sql(`SELECT file_id FROM draft_attachments WHERE app_id='${id}'`), secondFile.id);
+  sql("DROP TRIGGER test_fail_attach ON draft_attachments; DROP FUNCTION test_fail_attach(); DROP SEQUENCE test_attach_probe");
+  const replaced = await saveDraft([link(firstFile.id)], 2);
+  assert.equal(replaced.status, 200);
+  assert.deepEqual(replaced.data.files.map(file => file.fileId), [firstFile.id]);
+  const unlinked = await saveDraft([], 3);
+  assert.equal(unlinked.status, 200);
+  assert.deepEqual(unlinked.data.files, []);
+  compose(["run", "--rm", "s3cli", "s3api", "head-object", "--bucket", "dkdn-local", "--key", firstFile.key]);
+  assert.equal((await saveDraft([link(secondFile.id)], 4)).status, 200);
+  console.log("PASS draft attachments: save, reload, replace, unlink, validation and rollback");
   assert.equal((await fileDelete(secondFile.id, a)).status, 409, "File nháp đang gắn không được xóa");
   assert.equal((await fileDelete(firstFile.id, a)).status, 204);
   assert.equal((await fileDelete(firstFile.id, a)).status, 204, "DELETE lặp phải an toàn");
@@ -301,7 +389,24 @@ async function run() {
   assert.equal((await fileGet("/" + firstFile.id + "/content", a)).status, 404,
     "File xóa logic không được tải");
   assert.equal((await (await fileGet("", a)).json()).items.length, 3);
+  assert.equal((await saveDraft([link(firstFile.id)], 5)).status, 422,
+    "File đã xóa logic không được gắn lại");
   console.log("PASS logical delete: references, idempotency, hidden metadata and retained S3 object");
+
+  const raceFile = await upload(citizen, id, docId, a);
+  assert.equal(raceFile.status, 201);
+  const [raceSave, raceDelete] = await Promise.all([
+    saveDraft([link(secondFile.id), link(raceFile.data.fileId)], 5),
+    fileDelete(raceFile.data.fileId, a)
+  ]);
+  assert.ok((raceSave.status === 200 && raceDelete.status === 409)
+    || (raceSave.status === 422 && raceDelete.status === 204));
+  const raceLinked = sql(`SELECT count(*) FROM draft_attachments
+    WHERE app_id='${id}' AND file_id='${raceFile.data.fileId}'`);
+  assert.equal(raceLinked, raceSave.status === 200 ? "1" : "0");
+  assert.equal(sql(`SELECT version FROM applications WHERE id='${id}'`),
+    raceSave.status === 200 ? "6" : "5");
+  console.log("PASS draft attachment race: save link or DELETE wins consistently");
 
   const clone = await json(officer, "POST", "/procedures/P01/schemas", manager, { cloneFromId: schema.data.id });
   assert.equal(clone.status, 201);
@@ -361,10 +466,11 @@ async function run() {
   assert.equal((await fileGet("/" + pendingFile + "/content", a)).status, 409);
   compose(["up", "-d", "--scale", "citizen-api=2", "citizen-api"]);
 
-  citizen = "http://" + compose(["port", "--index", "1", "citizen-api", "8080"]);
+  const citizen1 = "http://" + compose(["port", "--index", "1", "citizen-api", "8080"]);
   const citizen2 = "http://" + compose(["port", "--index", "2", "citizen-api", "8080"]);
 
-  await Promise.all([ready(citizen), ready(citizen2)]);
+  await Promise.all([ready(citizen1), ready(citizen2)]);
+  citizen = citizen2;
   const testSource = `reconcile-${project}.png`;
   mkdirSync(".local", { recursive: true });
   writeFileSync(join(".local", testSource), png);
@@ -416,6 +522,8 @@ async function run() {
     console.log("PASS reconciliation: match, missing, corrupt, active lease, retry and DB failure recovery");
   } finally { unlinkSync(join(".local", testSource)); }
 
+  citizen = "http://" + compose(["port", "--index", "2", "citizen-api", "8080"]);
+  await ready(citizen);
   const historical = await upload(citizen, id, docId, a);
   assert.equal(historical.status, 201);
   sql(`BEGIN;
