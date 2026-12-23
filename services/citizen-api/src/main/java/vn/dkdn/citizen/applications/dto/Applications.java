@@ -8,6 +8,9 @@ import java.util.UUID;
 public final class Applications {
     private Applications() {}
 
+    public record AttachedFile(UUID documentId, UUID fileId, String originalName,
+                               String mediaType, long sizeBytes, String sha256) {}
+
     public record Summary(UUID id, String code, String procedureCode, String procedureName,
                           UUID schemaId, int revisionNo, String enterpriseName, String status,
                           long version, Integer latestRound, List<String> allowedActions,
@@ -17,7 +20,13 @@ public final class Applications {
                          UUID schemaId, int revisionNo, String enterpriseName, String status,
                          long version, Integer latestRound, List<String> allowedActions,
                          Instant createdAt, Instant updatedAt, String sourceRef,
-                         JsonNode schemaJson, JsonNode data, List<?> files) {}
+                         JsonNode schemaJson, JsonNode data, List<AttachedFile> files) {
+        public Detail withFiles(List<AttachedFile> attached) {
+            return new Detail(id, code, procedureCode, procedureName, schemaId, revisionNo,
+                    enterpriseName, status, version, latestRound, allowedActions, createdAt,
+                    updatedAt, sourceRef, schemaJson, data, attached);
+        }
+    }
 
     public record Page(List<Summary> items, String nextCursor) {}
 }
