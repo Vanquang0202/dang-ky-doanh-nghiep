@@ -28,7 +28,11 @@ public class ApplicationRepository {
 
     private static final String SELECT = """
             SELECT a.id,a.code,a.schema_id,a.enterprise_name,a.status::text AS status,
-                   a.version,a.created_at,a.updated_at,a.draft_data,
+                   a.version,a.created_at,a.updated_at,
+                   CASE WHEN a.status IN ('DRAFT','SUPPLEMENT_REQUIRED') THEN a.draft_data
+                        ELSE (SELECT submitted.data FROM application_submissions submitted
+                              WHERE submitted.app_id=a.id ORDER BY submitted.round_no DESC LIMIT 1)
+                   END AS draft_data,
                    p.code AS procedure_code,p.name AS procedure_name,
                    s.revision_no,s.schema_json,s.source_ref,
                    (SELECT max(round_no) FROM application_submissions WHERE app_id=a.id) AS latest_round
@@ -73,7 +77,7 @@ public class ApplicationRepository {
     public Optional<Detail> find(UUID owner, UUID id) {
         return db.sql(SELECT + " WHERE a.id=? AND a.owner_id=?")
                 .params(id, owner).query((rs, n) -> detail(rs)).optional()
-                .map(detail -> detail.withFiles(attachedFiles(id))
+                .map(detail -> detail.withFiles(attachedFiles(detail))
                         .withDocuments(documentConfiguration(detail.schemaId())));
     }
 
@@ -102,6 +106,60 @@ public class ApplicationRepository {
                 Arrays.asList((String[]) rs.getArray("allowed_formats").getArray()))).list();
     }
 
+    public record SubmissionRule(UUID id, String mode, JsonNode condition, int minFiles) {}
+
+    public List<SubmissionRule> submissionRules(UUID schemaId) {
+        return db.sql("""
+                SELECT id,mode,condition_json::text AS condition_json,min_files
+                FROM procedure_documents WHERE schema_id=? ORDER BY id
+                """).param(schemaId).query((rs, n) -> new SubmissionRule(
+                rs.getObject("id", UUID.class), rs.getString("mode"),
+                parse(rs.getString("condition_json")), rs.getInt("min_files"))).list();
+    }
+
+    public List<DraftLink> draftLinks(UUID appId) {
+        return db.sql("""
+                SELECT document_id,file_id FROM draft_attachments
+                WHERE app_id=? ORDER BY file_id
+                """).param(appId).query((rs, n) -> new DraftLink(
+                rs.getObject("document_id", UUID.class), rs.getObject("file_id", UUID.class))).list();
+    }
+
+    public void insertSubmission(UUID id, UUID appId, JsonNode data, UUID actor) {
+        db.sql("""
+                INSERT INTO application_submissions(id,app_id,round_no,data,submitted_by)
+                VALUES (?,?,1,?::jsonb,?)
+                """).params(id, appId, data.toString(), actor).update();
+    }
+
+    public void snapshotFiles(UUID submissionId, UUID appId) {
+        db.sql("""
+                INSERT INTO attachments(submission_id,app_id,schema_id,document_id,file_id)
+                SELECT ?,app_id,schema_id,document_id,file_id
+                FROM draft_attachments WHERE app_id=?
+                """).params(submissionId, appId).update();
+    }
+
+    public void clearDraftFiles(UUID appId) {
+        db.sql("DELETE FROM draft_attachments WHERE app_id=?").param(appId).update();
+    }
+
+    public int markSubmitted(UUID owner, UUID appId, long version, String enterpriseName) {
+        return db.sql("""
+                UPDATE applications SET status='SUBMITTED',draft_data=NULL,enterprise_name=?,
+                    version=version+1,updated_at=clock_timestamp()
+                WHERE id=? AND owner_id=? AND status='DRAFT' AND version=?
+                """).params(enterpriseName, appId, owner, version).update();
+    }
+
+    public void insertSubmitHistory(UUID appId, UUID submissionId, UUID actor, long version) {
+        db.sql("""
+                INSERT INTO application_status_history
+                    (app_id,submission_id,actor_id,action,from_status,to_status,app_version)
+                VALUES (?,?,?,'SUBMIT','DRAFT','SUBMITTED',?)
+                """).params(appId, submissionId, actor, version).update();
+    }
+
     public Optional<StoredFile> lockFile(UUID appId, UUID fileId) {
         return db.sql("""
                 SELECT id,app_id,state,media_type,size_bytes,purge_at,deleted_at
@@ -121,12 +179,21 @@ public class ApplicationRepository {
                     """).params(appId, schemaId, file.documentId(), file.fileId()).update();
     }
 
-    private List<AttachedFile> attachedFiles(UUID appId) {
-        return db.sql("""
+    private List<AttachedFile> attachedFiles(Detail detail) {
+        boolean draft = "DRAFT".equals(detail.status()) || "SUPPLEMENT_REQUIRED".equals(detail.status());
+        String query = draft ? """
                 SELECT d.document_id,d.file_id,f.original_name,f.media_type,f.size_bytes,f.sha256
                 FROM draft_attachments d JOIN stored_files f ON f.id=d.file_id
                 WHERE d.app_id=? ORDER BY d.document_id,d.file_id
-                """).param(appId).query((rs, n) -> new AttachedFile(
+                """ : """
+                SELECT a.document_id,a.file_id,f.original_name,f.media_type,f.size_bytes,f.sha256
+                FROM application_submissions s JOIN attachments a ON a.submission_id=s.id
+                JOIN stored_files f ON f.id=a.file_id
+                WHERE s.app_id=? AND s.round_no=? ORDER BY a.document_id,a.file_id
+                """;
+        var spec = db.sql(query).param(detail.id());
+        if (!draft) spec = spec.param(detail.latestRound());
+        return spec.query((rs, n) -> new AttachedFile(
                 rs.getObject("document_id", UUID.class), rs.getObject("file_id", UUID.class),
                 rs.getString("original_name"), rs.getString("media_type"),
                 rs.getLong("size_bytes"), rs.getString("sha256"))).list();
@@ -184,7 +251,7 @@ public class ApplicationRepository {
     }
 
     private List<String> actions(String status) {
-        return "DRAFT".equals(status) ? List.of("SAVE_DRAFT") : List.of();
+        return "DRAFT".equals(status) ? List.of("SAVE_DRAFT", "SUBMIT") : List.of();
     }
 
     private JsonNode parse(String value) {

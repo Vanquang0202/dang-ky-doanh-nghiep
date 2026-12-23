@@ -25,6 +25,7 @@ import vn.dkdn.citizen.applications.exception.ApplicationException;
 import vn.dkdn.citizen.applications.repository.ApplicationRepository;
 import vn.dkdn.citizen.applications.repository.ApplicationRepository.DraftLink;
 import vn.dkdn.citizen.applications.repository.ApplicationRepository.DocumentRule;
+import vn.dkdn.citizen.applications.repository.ApplicationRepository.SubmissionRule;
 import vn.dkdn.citizen.forms.InputValidator;
 import vn.dkdn.domain.ApplicationStatus;
 import java.time.format.DateTimeParseException;
@@ -120,6 +121,43 @@ public class ApplicationService {
         }
         repo.replaceDraftFiles(id, current.schemaId(), links);
         return detail(owner, id);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public SubmitResult submit(UUID owner, UUID id, String match, String body) {
+        Detail current = repo.lock(owner, id).orElseThrow(this::missing);
+        long expected = version(match);
+        if (body != null && !body.isBlank())
+            throw bad("INVALID_REQUEST", "Nộp hồ sơ không nhận dữ liệu trong body; hãy lưu nháp trước.");
+        if (current.version() != expected) throw stale();
+        if (!"DRAFT".equals(current.status()) || current.latestRound() != null)
+            throw new ApplicationException(409, "NOT_SUBMITTABLE", "Hồ sơ không còn ở trạng thái có thể nộp.");
+
+        JsonNode data = current.data();
+        var issues = InputValidator.validate(current.schemaJson(), data);
+        if (!issues.isEmpty())
+            throw new ApplicationException(422, "VALIDATION_FAILED", "Thông tin hồ sơ chưa hợp lệ.", issues);
+
+        List<DraftLink> links = repo.draftLinks(id);
+        validateFiles(id, current.schemaId(), json.valueToTree(links));
+        Map<UUID, Integer> counts = new HashMap<>();
+        for (DraftLink link : links) counts.merge(link.documentId(), 1, Integer::sum);
+        for (SubmissionRule rule : repo.submissionRules(current.schemaId())) {
+            boolean required = "REQUIRED".equals(rule.mode()) || "CONDITIONAL".equals(rule.mode())
+                    && InputValidator.matches(rule.condition(), data);
+            if (required && counts.getOrDefault(rule.id(), 0) < rule.minFiles())
+                throw new ApplicationException(422, "MISSING_DOCUMENT",
+                        "Chưa đủ giấy tờ bắt buộc cho documentId " + rule.id() + ".");
+        }
+
+        UUID submissionId = UUID.randomUUID();
+        repo.insertSubmission(submissionId, id, data, owner);
+        repo.snapshotFiles(submissionId, id);
+        repo.clearDraftFiles(id);
+        if (repo.markSubmitted(owner, id, expected, enterpriseName(current.schemaJson(), data)) != 1)
+            throw stale();
+        repo.insertSubmitHistory(id, submissionId, owner, expected + 1);
+        return new SubmitResult("SUBMITTED", expected + 1, 1, submissionId);
     }
 
     private List<DraftLink> validateFiles(UUID appId, UUID schemaId, JsonNode input) {

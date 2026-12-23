@@ -48,7 +48,7 @@ public final class InputValidator {
         return (draft || n>=rules.path("minLength").asInt(0))
                 && n<=rules.path("maxLength").asInt(Integer.MAX_VALUE);
     }
-    static boolean matches(JsonNode rule, JsonNode data) {
+    public static boolean matches(JsonNode rule, JsonNode data) {
         String op=rule.path("op").asText();
         if (op.equals("AND") || op.equals("OR")) {
             boolean and=op.equals("AND");

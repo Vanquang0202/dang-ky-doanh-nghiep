@@ -36,4 +36,5 @@ public final class Applications {
     }
 
     public record Page(List<Summary> items, String nextCursor) {}
+    public record SubmitResult(String status, long version, int round, UUID submissionId) {}
 }

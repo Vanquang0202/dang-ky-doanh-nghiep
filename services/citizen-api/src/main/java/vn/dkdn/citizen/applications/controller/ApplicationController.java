@@ -69,6 +69,15 @@ public class ApplicationController {
         return response(service.save(owner, id, match, body));
     }
 
+    @PostMapping("/{id}/submit")
+    public ResponseEntity<SubmitResult> submit(@AuthenticationPrincipal(expression = "id") UUID owner,
+                                               @PathVariable UUID id,
+                                               @RequestHeader(value = "If-Match", required = false) String match,
+                                               @RequestBody(required = false) String body) {
+        SubmitResult result = service.submit(owner, id, match, body);
+        return ResponseEntity.ok().eTag(Long.toString(result.version())).body(result);
+    }
+
     @PostMapping(path = "/{id}/files", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Uploaded> upload(@AuthenticationPrincipal(expression = "id") UUID owner,
                                             @PathVariable UUID id,
