@@ -108,6 +108,6 @@ class ApplicationDraftFilesTest {
     private Detail detail(String status, long version) {
         return new Detail(APP, "HS", "P01", "Thủ tục", SCHEMA, 1, null, status,
                 version, null, List.of("SAVE_DRAFT"), Instant.EPOCH, Instant.EPOCH,
-                "TEST", json.createObjectNode(), json.createObjectNode(), List.of());
+                "TEST", json.createObjectNode(), json.createObjectNode(), List.of(), null);
     }
 }

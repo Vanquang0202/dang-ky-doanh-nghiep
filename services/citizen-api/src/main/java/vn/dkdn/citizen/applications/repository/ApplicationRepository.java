@@ -73,7 +73,19 @@ public class ApplicationRepository {
     public Optional<Detail> find(UUID owner, UUID id) {
         return db.sql(SELECT + " WHERE a.id=? AND a.owner_id=?")
                 .params(id, owner).query((rs, n) -> detail(rs)).optional()
-                .map(detail -> detail.withFiles(attachedFiles(id)));
+                .map(detail -> detail.withFiles(attachedFiles(id))
+                        .withDocuments(documentConfiguration(detail.schemaId())));
+    }
+
+    private JsonNode documentConfiguration(UUID schemaId) {
+        return db.sql("""
+                SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                    'id',d.id,'label',d.label,'mode',d.mode,'conditionJson',d.condition_json,
+                    'minFiles',d.min_files,'maxFiles',d.max_files,'maxFileSize',d.max_file_size,
+                    'allowedFormats',d.allowed_formats,'sourceRef',d.source_ref)
+                    ORDER BY d.label,d.id),'[]'::jsonb)::text AS documents
+                FROM procedure_documents d WHERE d.schema_id=?
+                """).param(schemaId).query((rs, n) -> parse(rs.getString("documents"))).single();
     }
 
     public Optional<Detail> lock(UUID owner, UUID id) {
@@ -159,7 +171,7 @@ public class ApplicationRepository {
                 rs.getObject("latest_round", Integer.class), actions(rs.getString("status")),
                 rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("updated_at").toInstant(),
                 rs.getString("source_ref"), parse(rs.getString("schema_json")),
-                parse(rs.getString("draft_data")), List.of());
+                parse(rs.getString("draft_data")), List.of(), null);
     }
 
     private Summary summary(ResultSet rs) throws SQLException {

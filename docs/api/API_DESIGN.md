@@ -24,7 +24,7 @@ Chi tiết hồ sơ trả code, enterpriseName, status, version, schemaId, lates
 |---|---|
 |GET /procedures, GET /procedures/{code}|Danh mục active, chi tiết trả căn cứ, schema PUBLISHED và documents. Chưa có mẫu thì không cho tạo.|
 |POST /applications|{procedureCode,schemaId} → 201, Location và chi tiết nháp. Mẫu vừa đổi trả 409.|
-|GET /applications?status=, GET /applications/{id}|Chỉ của mình. Chi tiết kèm schema đã ghim, nháp nếu có, fileId đã chọn và yêu cầu bổ sung hiện tại.|
+|GET /applications?status=, GET /applications/{id}|Chỉ của mình. Chi tiết kèm schema đã ghim, `documents` của chính schema đó (kể cả khi đã RETIRED), dữ liệu nháp, file đã gắn và yêu cầu bổ sung hiện tại.|
 |POST /applications/{id}/files|multipart gồm documentId và file (một tệp/request). MVP kiểm nội dung PDF, JPG, PNG và giới hạn dung lượng theo procedure_documents; MIME khác trả 415. Trả 201 {fileId,state,originalName,mediaType,sizeBytes,sha256} khi READY. Lỗi sau khi tạo metadata trả lỗi; bản ghi giữ PENDING nếu kết quả S3 chưa rõ, hoặc FAILED sau khi dọn object thành công. Không gắn draft_attachments, không tăng version app.|
 |GET /applications/{id}/files, GET /applications/{id}/files/{fileId}|Danh sách trả {items:[{fileId,state,originalName,mediaType,sizeBytes,sha256,createdAt}]}; chi tiết trả một metadata cùng dạng. Chỉ chủ hồ sơ được xem; file đã xóa logic không còn trong danh sách và chi tiết trả 404. PENDING/FAILED chưa xóa logic vẫn xem được để đối chiếu upload mất phản hồi.|
 |GET /applications/{id}/files/{fileId}/content|Stream READY được phép đọc trong app.|
