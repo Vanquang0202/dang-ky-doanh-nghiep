@@ -1,17 +1,29 @@
 package vn.dkdn.citizen.applications.controller;
 
+import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import jakarta.servlet.AsyncEvent;
+import jakarta.servlet.AsyncListener;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import vn.dkdn.citizen.applications.dto.Applications.*;
 import vn.dkdn.citizen.applications.service.ApplicationService;
 import vn.dkdn.citizen.applications.service.UploadService;
 import vn.dkdn.citizen.applications.service.UploadService.Uploaded;
+import vn.dkdn.citizen.applications.service.FileService;
+import vn.dkdn.citizen.applications.service.FileService.Metadata;
 
 @RestController
 @RequestMapping("/api/v1/applications")
@@ -19,10 +31,12 @@ import vn.dkdn.citizen.applications.service.UploadService.Uploaded;
 public class ApplicationController {
     private final ApplicationService service;
     private final UploadService uploads;
+    private final FileService files;
 
-    public ApplicationController(ApplicationService service, UploadService uploads) {
+    public ApplicationController(ApplicationService service, UploadService uploads, FileService files) {
         this.service = service;
         this.uploads = uploads;
+        this.files = files;
     }
 
     @PostMapping
@@ -61,6 +75,57 @@ public class ApplicationController {
                                             @RequestParam("documentId") UUID documentId,
                                             @RequestPart("file") MultipartFile file) {
         return ResponseEntity.status(201).body(uploads.upload(owner, id, documentId, file));
+    }
+
+    @GetMapping("/{id}/files")
+    public Map<String, ?> files(@AuthenticationPrincipal(expression = "id") UUID owner,
+                                @PathVariable UUID id) {
+        return Map.of("items", files.list(owner, id));
+    }
+
+    @GetMapping("/{id}/files/{fileId}")
+    public Metadata file(@AuthenticationPrincipal(expression = "id") UUID owner,
+                         @PathVariable UUID id, @PathVariable UUID fileId) {
+        return files.detail(owner, id, fileId);
+    }
+
+    @DeleteMapping("/{id}/files/{fileId}")
+    public ResponseEntity<Void> deleteFile(@AuthenticationPrincipal(expression = "id") UUID owner,
+                                           @PathVariable UUID id, @PathVariable UUID fileId) {
+        files.delete(owner, id, fileId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/{id}/files/{fileId}/content")
+    public ResponseEntity<StreamingResponseBody> download(@AuthenticationPrincipal(expression = "id") UUID owner,
+                                                           @PathVariable UUID id, @PathVariable UUID fileId,
+                                                           HttpServletRequest request) {
+        var opened = files.open(owner, id, fileId);
+        var closed = new AtomicBoolean();
+        Runnable close = () -> {
+            if (closed.compareAndSet(false, true)) {
+                try { opened.stream().close(); } catch (IOException ignored) { /* Kết nối đã kết thúc. */ }
+            }
+        };
+        StreamingResponseBody body = output -> {
+            try {
+                request.getAsyncContext().addListener(new AsyncListener() {
+                    @Override public void onComplete(AsyncEvent event) { close.run(); }
+                    @Override public void onTimeout(AsyncEvent event) { close.run(); }
+                    @Override public void onError(AsyncEvent event) { close.run(); }
+                    @Override public void onStartAsync(AsyncEvent event) {
+                        event.getAsyncContext().addListener(this);
+                    }
+                });
+                opened.stream().transferTo(output);
+            } finally { close.run(); }
+        };
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(opened.metadata().originalName(), StandardCharsets.UTF_8).build().toString())
+                .contentType(MediaType.parseMediaType(opened.metadata().mediaType()))
+                .contentLength(opened.metadata().sizeBytes()).body(body);
     }
 
     private ResponseEntity<Detail> response(Detail detail) {

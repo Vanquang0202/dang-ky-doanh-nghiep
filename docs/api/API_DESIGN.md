@@ -26,8 +26,9 @@ Chi tiết hồ sơ trả code, enterpriseName, status, version, schemaId, lates
 |POST /applications|{procedureCode,schemaId} → 201, Location và chi tiết nháp. Mẫu vừa đổi trả 409.|
 |GET /applications?status=, GET /applications/{id}|Chỉ của mình. Chi tiết kèm schema đã ghim, nháp nếu có, fileId đã chọn và yêu cầu bổ sung hiện tại.|
 |POST /applications/{id}/files|multipart gồm documentId và file (một tệp/request). MVP kiểm nội dung PDF, JPG, PNG và giới hạn dung lượng theo procedure_documents; MIME khác trả 415. Trả 201 {fileId,state,originalName,mediaType,sizeBytes,sha256} khi READY. Lỗi sau khi tạo metadata trả lỗi; bản ghi giữ PENDING nếu kết quả S3 chưa rõ, hoặc FAILED sau khi dọn object thành công. Không gắn draft_attachments, không tăng version app.|
-|GET /applications/{id}/files, GET /applications/{id}/files/{fileId}|Danh sách và metadata trong phạm vi chủ hồ sơ để tìm lại upload mất phản hồi.|
+|GET /applications/{id}/files, GET /applications/{id}/files/{fileId}|Danh sách trả {items:[{fileId,state,originalName,mediaType,sizeBytes,sha256,createdAt}]}; chi tiết trả một metadata cùng dạng. Chỉ chủ hồ sơ được xem; file đã xóa logic không còn trong danh sách và chi tiết trả 404. PENDING/FAILED chưa xóa logic vẫn xem được để đối chiếu upload mất phản hồi.|
 |GET /applications/{id}/files/{fileId}/content|Stream READY được phép đọc trong app.|
+|DELETE /applications/{id}/files/{fileId}|204 khi file READY chưa được tham chiếu, thuộc hồ sơ DRAFT chưa từng nộp; lặp lại DELETE trả 204. Chỉ đánh dấu FAILED và purge_at, giữ object S3 và deleted_at NULL. File đã gắn nháp hoặc từng nộp trả 409.|
 |PUT /applications/{id}/draft|If-Match, thay toàn bộ data và files, trả version mới. Bỏ liên kết bằng cách bỏ phần tử trong files, không DELETE object.|
 |POST /applications/{id}/submit hoặc /applications/{id}/resubmit|If-Match, body rỗng, nộp đúng bản đã lưu, trả status, version, round và submissionId.|
 

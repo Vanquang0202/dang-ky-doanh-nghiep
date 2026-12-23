@@ -188,15 +188,14 @@ public class UploadService {
     }
 
     private void compensate(UUID appId, Reservation reserved) {
+        if (!repo.prepareCompensation(appId, reserved.fileId())) return;
         try {
             s3.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(reserved.objectKey()).build());
         } catch (RuntimeException error) {
-            return;
-        } // PENDING sẽ được đối soát trong task 5.4.
-        try {
-            repo.failed(appId, reserved.fileId());
-        } catch (RuntimeException ignored) {
-            /* PENDING vẫn giữ key để đối soát */ }
+            return; // FAILED có purge_at để job thử xóa lại.
+        }
+        if (!repo.completePurge(reserved.fileId(), 1))
+            log.warn("Đã dọn object nhưng chưa xác nhận metadata do lease/version thay đổi: {}", reserved.fileId());
     }
 
     private void verifyObject(String key, Prepared prepared) throws Exception {
