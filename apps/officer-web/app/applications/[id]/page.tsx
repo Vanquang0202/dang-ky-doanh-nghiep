@@ -6,7 +6,8 @@ import Script from "next/script";
 import { preinit } from "react-dom";
 import { useParams } from "next/navigation";
 import { useSession } from "../../../../../libs/portal/session";
-import { ApiError, dateLabel, request, statusLabel, type AttachedFile, type Detail } from "../api";
+import { ApiError, dateLabel, requestWithEtag, statusLabel,
+  type ActionResult, type AttachedFile, type Detail } from "../api";
 import "../style.css";
 
 type Renderer = { destroy: () => void; setSubmission: (value: { data: Record<string, unknown> }) => Promise<unknown> };
@@ -18,20 +19,30 @@ export default function ApplicationDetailPage() {
   const token = session?.token;
   const allowed = session?.user.roles.includes("OFFICER") ?? false;
   const [detail, setDetail] = useState<Detail | null>(null);
+  const [etag, setEtag] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [needsReload, setNeedsReload] = useState(false);
+  const [reload, setReload] = useState(0);
   const [ready, setReady] = useState(false);
   const [renderError, setRenderError] = useState("");
   const [downloadError, setDownloadError] = useState("");
   const [downloading, setDownloading] = useState<string | null>(null);
   const host = useRef<HTMLDivElement>(null);
+  const busyRef = useRef(false);
 
   useEffect(() => {
     if (!token || !allowed) return;
     const controller = new AbortController();
-    setLoading(true); setDetail(null); setError("");
-    request<Detail>("/applications/" + encodeURIComponent(id), token, controller.signal)
-      .then(data => { if (!controller.signal.aborted) setDetail(data); })
+    setLoading(true); setDetail(null); setEtag(null); setError("");
+    requestWithEtag<Detail>("/applications/" + encodeURIComponent(id), token, { signal: controller.signal })
+      .then(result => {
+        if (controller.signal.aborted) return;
+        setDetail(result.data); setEtag(result.etag); setNeedsReload(!result.etag);
+      })
       .catch(cause => {
         if (controller.signal.aborted) return;
         if (cause instanceof ApiError && cause.status === 401) update(null);
@@ -39,7 +50,31 @@ export default function ApplicationDetailPage() {
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [id, token, allowed, update]);
+  }, [id, token, allowed, update, reload]);
+
+  async function transition(action: "receive" | "review") {
+    if (!token || !detail || !etag || busyRef.current || needsReload || loading) return;
+    const expected = action === "receive" ? "RECEIVED" : "UNDER_REVIEW";
+    if (!window.confirm(action === "receive"
+      ? "Bạn có chắc muốn tiếp nhận hồ sơ này?" : "Bạn có chắc muốn bắt đầu xét duyệt hồ sơ này?")) return;
+    busyRef.current = true; setBusy(true); setActionError(""); setSuccess("");
+    try {
+      const result = await requestWithEtag<ActionResult>(
+        "/applications/" + encodeURIComponent(id) + "/" + action, token,
+        { method: "POST", etag, signal: AbortSignal.timeout(15000) });
+      if (result.data.status !== expected || result.etag !== `"${result.data.version}"`)
+        throw new Error("Phản hồi chưa xác định được kết quả. Hãy tải lại hồ sơ.");
+      setNeedsReload(true);
+      setSuccess(action === "receive" ? "Đã tiếp nhận hồ sơ." : "Đã bắt đầu xét duyệt hồ sơ.");
+      setReload(value => value + 1);
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401) update(null);
+      setNeedsReload(true);
+      const message = cause instanceof ApiError ? cause.message :
+        "Chưa xác định được kết quả thao tác do mất kết nối.";
+      setActionError(message + " Tải lại hồ sơ trước khi thao tác tiếp.");
+    } finally { busyRef.current = false; setBusy(false); }
+  }
 
   useEffect(() => {
     if (!ready || !detail?.schemaJson || !detail.submission || !host.current) return;
@@ -94,13 +129,16 @@ export default function ApplicationDetailPage() {
   if (!allowed) return <div className="officer-applications"><p role="alert">Bạn không có quyền xem hồ sơ.</p></div>;
 
   const app = detail?.application;
+  const nextAction: "receive" | "review" | null = app?.status === "SUBMITTED" ? "receive" :
+    app?.status === "RECEIVED" ? "review" : null;
   return <div className="officer-applications">
     <Script src="/formio.js" onReady={() => setReady(true)} onError={() => setRenderError("Không tải được Form.io.")} />
     <div className="oa-heading"><div><Link href="/applications">← Danh sách hồ sơ</Link>
       <h1>{app ? `Hồ sơ ${app.code}` : "Chi tiết hồ sơ"}</h1>
       {app && <p>{app.procedureCode} · {app.procedureName}</p>}</div></div>
     {loading && <p role="status">Đang tải hồ sơ…</p>}
-    {error && <p role="alert" className="oa-error">{error}</p>}
+    {error && <div role="alert" className="oa-error">{error} <button type="button" className="oa-secondary"
+      onClick={() => setReload(value => value + 1)}>Tải lại hồ sơ</button></div>}
     {detail && <>
       <div className="oa-metadata">
         <div><span>Doanh nghiệp</span><b>{app?.enterpriseName || "Chưa có tên"}</b></div>
@@ -108,6 +146,17 @@ export default function ApplicationDetailPage() {
         <div><span>Lần nộp</span><b>{app!.latestRound || "—"}</b></div>
         <div><span>Cập nhật</span><b>{dateLabel(app!.updatedAt)}</b></div>
       </div>
+      {success && <p role="status" className="oa-success">{success}</p>}
+      {actionError && <p role="alert" className="oa-error">{actionError}</p>}
+      {nextAction &&
+        <div className="oa-actions">
+          <button type="button" disabled={busy || loading || needsReload || !etag}
+            onClick={() => void transition(nextAction)}>{busy ? "Đang xử lý…" :
+              nextAction === "receive" ? "Tiếp nhận" : "Bắt đầu xét duyệt"}</button>
+          {(needsReload || !etag) && <span>Cần tải lại dữ liệu và ETag trước khi thao tác.</span>}
+          {needsReload && <button type="button" className="oa-secondary" disabled={busy}
+            onClick={() => { setActionError(""); setReload(value => value + 1); }}>Tải lại hồ sơ</button>}
+        </div>}
       {!detail.submission || !detail.schemaJson ?
         <div className="oa-empty" role="status">Hồ sơ đang ở hàng chờ. Nội dung bản nộp chỉ hiển thị sau khi hồ sơ được giao xử lý.</div> : <>
           <div className="oa-section"><h2>Thông tin đã nộp</h2>
