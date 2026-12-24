@@ -20,7 +20,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import vn.dkdn.citizen.applications.dto.Applications.*;
+import vn.dkdn.citizen.applications.dto.ApplicationDto.*;
 import vn.dkdn.citizen.applications.exception.ApplicationException;
 import vn.dkdn.citizen.applications.repository.ApplicationRepository;
 import vn.dkdn.citizen.applications.repository.ApplicationRepository.DraftLink;

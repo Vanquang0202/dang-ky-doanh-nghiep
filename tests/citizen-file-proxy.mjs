@@ -61,6 +61,28 @@ assert.ok(selected, "Database test cần một thủ tục đã phát hành có 
 const created = await json("/api/v1/applications", token, "POST",
   { procedureCode: selected.code, schemaId: selected.schemaId });
 assert.equal(created.status, 201, JSON.stringify(created.body));
+const appPath = `/api/v1/applications/${created.body.id}`;
+assert.equal((await json(appPath, token)).status, 200, "GET chi tiết với UUID hợp lệ phải được forward.");
+assert.equal((await json(appPath + "/draft", token, "PUT", { data: {}, files: [] })).status, 428,
+  "PUT draft với UUID hợp lệ phải đến BE và yêu cầu If-Match.");
+assert.equal((await json(appPath + "/submit", token, "POST")).status, 428,
+  "POST submit với UUID hợp lệ phải đến BE và yêu cầu If-Match.");
+for (const [method, path] of [
+  ["GET", "/api/v1/applications/not-a-uuid"],
+  ["PUT", "/api/v1/applications/not-a-uuid/draft"],
+  ["POST", "/api/v1/applications/not-a-uuid/files"],
+  ["POST", "/api/v1/applications/not-a-uuid/submit"],
+  ["GET", appPath + "/files/not-a-uuid/content"],
+  ["GET", appPath + "/submit"],
+  ["POST", appPath],
+  ["PUT", appPath + "/files"],
+  ["GET", "/api/v1/internal"],
+]) {
+  const response = await fetch(origin + path, {
+    method, headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15000),
+  });
+  assert.equal(response.status, 404, `${method} ${path} phải bị proxy chặn.`);
+}
 const filesPath = `/api/v1/applications/${created.body.id}/files`;
 const pdf = samplePdf();
 const body = new FormData();
