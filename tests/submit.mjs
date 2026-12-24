@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { closeSync, mkdtempSync, openSync, readFileSync, rmdirSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -106,17 +106,27 @@ async function run() {
   await Promise.all([ready(citizen), ready(officer)]);
   const hash = bcrypt.hashSync(password, 12);
   sql(`INSERT INTO users(login,full_name,password_hash)
-       SELECT login,login,'${hash}' FROM unnest(ARRAY['submit_a','submit_b','submit_manager']) login;
+       SELECT login,login,'${hash}' FROM unnest(ARRAY['submit_a','submit_b','submit_manager','submit_officer2']) login;
        INSERT INTO user_roles(user_id,role_id)
        SELECT u.id,r.id FROM users u CROSS JOIN roles r
        WHERE (u.login IN ('submit_a','submit_b') AND r.code='CITIZEN')
-          OR (u.login='submit_manager' AND r.code IN ('OFFICER','FORM_MANAGER'));`);
+          OR (u.login='submit_manager' AND r.code IN ('OFFICER','FORM_MANAGER'))
+          OR (u.login='submit_officer2' AND r.code='OFFICER');`);
   const login = async (base, name) => {
     const result = await request(base, "POST", "/auth/login", null, { login: name, password });
     assert.equal(result.status, 200); return result.data.accessToken;
   };
   const owner = await login(citizen, "submit_a"), other = await login(citizen, "submit_b");
   const manager = await login(officer, "submit_manager");
+  const officer2 = await login(officer, "submit_officer2");
+  const citizenId = sql("SELECT id FROM users WHERE login='submit_a'");
+  const jwtPart = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const jwtHeader = jwtPart({ alg: "HS256", typ: "JWT" });
+  const now = Math.floor(Date.now() / 1000);
+  const jwtPayload = jwtPart({ sub: citizenId, iss: "urn:dkdn:officer-api",
+    aud: ["officer-api"], iat: now, exp: now + 900 });
+  const citizenWithOfficerIssuer = `${jwtHeader}.${jwtPayload}.` + createHmac("sha256",
+    Buffer.from(env.OFFICER_JWT_SECRET, "base64")).update(`${jwtHeader}.${jwtPayload}`).digest("base64url");
   const call = async (base, method, path, token, body, match, expected) => {
     const result = await request(base, method, path, token, body, match);
     assert.equal(result.status, expected, JSON.stringify(result.data)); return result;
@@ -194,6 +204,13 @@ async function run() {
     undefined, missingFile.etag, 422);
   assert.equal(missing.data.code, "MISSING_DOCUMENT");
   assert.equal(sql(`SELECT count(*) FROM application_submissions WHERE app_id='${empty.data.id}'`), "0");
+  await call(officer, "GET", "/applications?queue=waiting", manager, undefined, undefined, 200)
+    .then(result => assert.equal(result.data.items.length, 0, "Không hiển thị DRAFT chưa nộp."));
+  await call(officer, "GET", "/applications/" + empty.data.id, manager, undefined, undefined, 404);
+  await call(officer, "GET", "/applications?queue=waiting", null, undefined, undefined, 401);
+  await call(officer, "GET", "/applications?queue=waiting", owner, undefined, undefined, 401);
+  await call(officer, "GET", "/applications?queue=waiting", citizenWithOfficerIssuer,
+    undefined, undefined, 403);
   console.log("Validation: trường và giấy tờ bắt buộc được kiểm tra");
 
   const first = await prepare("Công ty nộp thử");
@@ -211,6 +228,15 @@ async function run() {
   assert.equal(submitted.data.round, 1);
   assert.equal(submitted.data.version, Number(first.etag.slice(1, -1)) + 1);
   assert.equal(submitted.etag, `"${submitted.data.version}"`);
+  const waitingDetail = await call(officer, "GET", first.path, manager, undefined, undefined, 200);
+  assert.equal(waitingDetail.etag, submitted.etag);
+  assert.equal(waitingDetail.data.application.status, "SUBMITTED");
+  assert.equal(waitingDetail.data.schemaId, schema.id);
+  assert.equal(waitingDetail.data.submission, null, "Hàng chờ chỉ được xem metadata.");
+  assert.equal(waitingDetail.data.schemaJson, null);
+  assert.deepEqual(waitingDetail.data.files, []);
+  await call(officer, "GET", first.path + "/submissions/1/files/" + first.fileId + "/content",
+    manager, undefined, undefined, 404);
   console.log("Submit: trạng thái, version và ETag khớp");
   console.log("Giai đoạn: snapshot");
   assert.equal(sql(`SELECT data->>'enterpriseName' FROM application_submissions
@@ -287,6 +313,72 @@ async function run() {
       attach ? "1" : "0");
   }
   console.log("Validation: giấy tờ theo điều kiện và optional khớp cấu hình");
+
+  console.log("Giai đoạn: officer application read API");
+  const waitingPath = "/applications?queue=waiting&status=SUBMITTED&procedureCode=P01&enterpriseName=Công%20ty&limit=1";
+  const waitingPage1 = await call(officer, "GET", waitingPath, manager, undefined, undefined, 200);
+  assert.equal(waitingPage1.data.items.length, 1);
+  assert.ok(waitingPage1.data.nextCursor);
+  const waitingPage2 = await call(officer, "GET", waitingPath + "&cursor=" + waitingPage1.data.nextCursor,
+    manager, undefined, undefined, 200);
+  assert.equal(waitingPage2.data.items.length, 1);
+  assert.notEqual(waitingPage1.data.items[0].id, waitingPage2.data.items[0].id);
+  const byCode = await call(officer, "GET", "/applications?queue=waiting&code=" + submittedDetail.data.code,
+    manager, undefined, undefined, 200);
+  assert.deepEqual(byCode.data.items.map(item => item.id), [first.id]);
+  assert.deepEqual((await call(officer, "GET", "/applications?queue=mine", manager,
+    undefined, undefined, 200)).data.items, []);
+  await call(officer, "GET", "/applications?queue=waiting&status=DRAFT", manager,
+    undefined, undefined, 400);
+  await call(officer, "GET", "/applications?queue=waiting&cursor=bad", manager,
+    undefined, undefined, 400);
+  const badLimit = await call(officer, "GET", "/applications?queue=waiting&limit=bad", manager,
+    undefined, undefined, 400);
+  assert.equal(badLimit.data.code, "INVALID_PAGE");
+  const badId = await call(officer, "GET", "/applications/not-a-uuid", manager,
+    undefined, undefined, 400);
+  assert.equal(badId.data.code, "INVALID_ID");
+  await call(officer, "GET", "/applications/" + randomUUID(), manager,
+    undefined, undefined, 404);
+  const managerId = sql("SELECT id FROM users WHERE login='submit_manager'");
+  sql(`UPDATE applications SET officer_id='${managerId}',status='RECEIVED',version=version+1,
+         updated_at=clock_timestamp() WHERE id='${first.id}';
+       INSERT INTO application_status_history(app_id,submission_id,actor_id,action,
+         from_status,to_status,app_version)
+       SELECT id,'${submitted.data.submissionId}','${managerId}','RECEIVE',
+         'SUBMITTED','RECEIVED',version FROM applications WHERE id='${first.id}';`);
+  const assigned = await call(officer, "GET", first.path, manager, undefined, undefined, 200);
+  assert.equal(assigned.data.application.status, "RECEIVED");
+  assert.equal(assigned.data.application.latestRound, 1);
+  assert.equal(assigned.etag, `"${submitted.data.version + 1}"`);
+  assert.equal(assigned.data.submission.id, submitted.data.submissionId);
+  assert.equal(assigned.data.submission.round, 1);
+  assert.deepEqual(assigned.data.submission.data, { enterpriseName: "Công ty nộp thử" });
+  assert.deepEqual(assigned.data.schemaJson, configured.schemaJson);
+  assert.equal(assigned.data.documents.length, 2);
+  assert.equal(assigned.data.files[0].fileId, first.fileId);
+  assert.equal(sql(`SELECT draft_data IS NULL FROM applications WHERE id='${first.id}'`), "t");
+  assert.deepEqual((await call(officer, "GET", "/applications?queue=mine", manager,
+    undefined, undefined, 200)).data.items.map(item => item.id), [first.id]);
+  assert.equal((await call(officer, "GET", waitingPath, manager,
+    undefined, undefined, 200)).data.items.some(item => item.id === first.id), false);
+  await call(officer, "GET", first.path, officer2, undefined, undefined, 404);
+  const officerFile = first.path + "/submissions/1/files/" + first.fileId + "/content";
+  const downloadedByOfficer = await send(officer + "/api/v1" + officerFile, "GET",
+    { Authorization: `Bearer ${manager}` }, undefined, 90000);
+  assert.equal(downloadedByOfficer.status, 200);
+  assert.equal(sha(downloadedByOfficer.bytes), sha(pdf));
+  assert.equal((await send(officer + "/api/v1" + officerFile, "GET",
+    { Authorization: `Bearer ${officer2}` })).status, 404);
+  assert.equal((await send(officer + "/api/v1" + officerFile, "GET")).status, 401);
+  await call(officer, "GET", first.path + "/submissions/2/files/" + first.fileId + "/content",
+    manager, undefined, undefined, 404);
+  const badRound = await call(officer, "GET", first.path + "/submissions/bad/files/" + first.fileId + "/content",
+    manager, undefined, undefined, 400);
+  assert.equal(badRound.data.code, "INVALID_ROUND");
+  await call(officer, "GET", first.path + "/submissions/1/files/" + randomUUID() + "/content",
+    manager, undefined, undefined, 404);
+  console.log("Officer read API: queue, filter, pagination, assigned snapshot, authorization và download");
 
   console.log("Giai đoạn: concurrency");
   const concurrent = await prepare("Công ty cạnh tranh");
