@@ -7,7 +7,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import vn.dkdn.citizen.applications.dto.Applications.Detail;
+import vn.dkdn.citizen.applications.dto.ApplicationDto.Detail;
 import vn.dkdn.citizen.applications.exception.ApplicationException;
 import vn.dkdn.citizen.applications.repository.ApplicationRepository;
 import vn.dkdn.citizen.applications.repository.ApplicationRepository.DocumentRule;

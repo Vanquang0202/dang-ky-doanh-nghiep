@@ -5,8 +5,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-public final class Applications {
-    private Applications() {}
+public final class ApplicationDto {
+    private ApplicationDto() {}
 
     public record AttachedFile(UUID documentId, UUID fileId, String originalName,
                                String mediaType, long sizeBytes, String sha256) {}

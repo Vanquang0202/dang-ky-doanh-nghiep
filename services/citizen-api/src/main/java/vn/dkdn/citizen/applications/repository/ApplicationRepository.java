@@ -14,9 +14,9 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
-import vn.dkdn.citizen.applications.dto.Applications.Detail;
-import vn.dkdn.citizen.applications.dto.Applications.AttachedFile;
-import vn.dkdn.citizen.applications.dto.Applications.Summary;
+import vn.dkdn.citizen.applications.dto.ApplicationDto.Detail;
+import vn.dkdn.citizen.applications.dto.ApplicationDto.AttachedFile;
+import vn.dkdn.citizen.applications.dto.ApplicationDto.Summary;
 
 @Repository
 public class ApplicationRepository {

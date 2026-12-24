@@ -18,7 +18,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
-import vn.dkdn.citizen.applications.dto.Applications.*;
+import vn.dkdn.citizen.applications.dto.ApplicationDto.*;
 import vn.dkdn.citizen.applications.service.ApplicationService;
 import vn.dkdn.citizen.applications.service.UploadService;
 import vn.dkdn.citizen.applications.service.UploadService.Uploaded;
