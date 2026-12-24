@@ -11,8 +11,9 @@ function handler(request: NextRequest) {
   const applications = path === "/api/v1/applications";
   const application = new RegExp(`^/api/v1/applications/${uuid}$`).test(path);
   const content = new RegExp(`^/api/v1/applications/${uuid}/submissions/[1-9]\\d*/files/${uuid}/content$`).test(path);
+  const transition = new RegExp(`^/api/v1/applications/${uuid}/(?:receive|review)$`).test(path);
   return forward(request, (request.method === "GET" && (list || revisions || detail || applications || application || content))
-    || (request.method === "POST" && (revisions || publish)) || (request.method === "PUT" && detail));
+    || (request.method === "POST" && (revisions || publish || transition)) || (request.method === "PUT" && detail));
 }
 
 export { handler as GET, handler as POST, handler as PUT };

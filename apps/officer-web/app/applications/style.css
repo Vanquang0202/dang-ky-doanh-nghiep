@@ -23,6 +23,7 @@
 .oa-error{padding:12px 14px;border:1px solid #efcece;border-radius:5px;background:#fff6f6;color:#9a2c2c!important}.oa-error button{margin-left:12px}
 .oa-metadata{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;padding:18px;background:#fff;border:1px solid #d9e2eb;border-radius:7px;margin-bottom:16px}
 .oa-metadata div{min-width:0}.oa-metadata span,.oa-metadata b{display:block}.oa-metadata span{color:#68798a;font-size:13px}.oa-metadata b{overflow-wrap:anywhere;font-size:15px;font-weight:600}
+.oa-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 16px}.oa-actions span{color:#68798a}.officer-applications .oa-success{padding:10px 12px;background:#edf7f0;border:1px solid #c5dfcd;border-radius:5px;color:#28563a}
 .oa-section{padding:20px;margin-top:16px;background:#fff;border:1px solid #d9e2eb;border-radius:7px}
 .oa-readonly{max-width:900px;min-width:0;margin:14px 0 0;padding:0;border:0}.oa-renderer{overflow-x:auto}.oa-renderer table{min-width:320px}
 .oa-renderer input,.oa-renderer select,.oa-renderer textarea{font-weight:400}.oa-renderer .form-group{margin-bottom:12px}
