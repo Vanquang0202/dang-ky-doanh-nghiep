@@ -14,8 +14,11 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.context.request.async.CallableProcessingInterceptor;
@@ -23,7 +26,9 @@ import org.springframework.web.context.request.async.WebAsyncUtils;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import vn.dkdn.officer.applications.dto.OfficerApplicationDto.Detail;
 import vn.dkdn.officer.applications.dto.OfficerApplicationDto.Page;
+import vn.dkdn.officer.applications.dto.OfficerApplicationDto.ActionResult;
 import vn.dkdn.officer.applications.service.OfficerApplicationService;
+import vn.dkdn.officer.applications.exception.OfficerApplicationErrors.Failure;
 
 @RestController
 @RequestMapping("/api/v1/applications")
@@ -50,6 +55,31 @@ public class OfficerApplicationController {
                                          @PathVariable UUID id) {
         Detail result = service.detail(actor, id);
         return ResponseEntity.ok().eTag(Long.toString(result.application().version())).body(result);
+    }
+
+    @PostMapping("/{id}/receive")
+    public ResponseEntity<ActionResult> receive(@AuthenticationPrincipal(expression = "id") UUID actor,
+                                                @PathVariable UUID id,
+                                                @RequestHeader(value = "If-Match", required = false) String match,
+                                                @RequestBody(required = false) String body) {
+        requireEmptyBody(body);
+        ActionResult result = service.receive(actor, id, match);
+        return ResponseEntity.ok().eTag(Long.toString(result.version())).body(result);
+    }
+
+    @PostMapping("/{id}/review")
+    public ResponseEntity<ActionResult> startReview(@AuthenticationPrincipal(expression = "id") UUID actor,
+                                                    @PathVariable UUID id,
+                                                    @RequestHeader(value = "If-Match", required = false) String match,
+                                                    @RequestBody(required = false) String body) {
+        requireEmptyBody(body);
+        ActionResult result = service.startReview(actor, id, match);
+        return ResponseEntity.ok().eTag(Long.toString(result.version())).body(result);
+    }
+
+    private void requireEmptyBody(String body) {
+        if (body != null && !body.isBlank())
+            throw new Failure(400, "INVALID_BODY", "Hành động này không nhận request body.");
     }
 
     @GetMapping("/{id}/submissions/{round}/files/{fileId}/content")

@@ -16,6 +16,7 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import vn.dkdn.officer.applications.dto.OfficerApplicationDto.Detail;
 import vn.dkdn.officer.applications.dto.OfficerApplicationDto.Page;
+import vn.dkdn.officer.applications.dto.OfficerApplicationDto.ActionResult;
 import vn.dkdn.officer.applications.repository.OfficerApplicationRepository;
 import vn.dkdn.officer.applications.exception.OfficerApplicationErrors.Failure;
 
@@ -69,6 +70,44 @@ public class OfficerApplicationService {
         return new Detail(scope.summary(), scope.schemaId(), scope.revisionNo(),
                 scope.sourceRef(), repo.schemaJson(scope.schemaId()), repo.documents(scope.schemaId()),
                 submission, repo.attachments(submission.id()));
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ActionResult receive(UUID actor, UUID id, String match) {
+        return transition(actor, id, match, true);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ActionResult startReview(UUID actor, UUID id, String match) {
+        return transition(actor, id, match, false);
+    }
+
+    private ActionResult transition(UUID actor, UUID id, String match, boolean receive) {
+        long expectedVersion = version(match);
+        var locked = repo.lock(id).orElseThrow(() -> missing("Không tìm thấy hồ sơ."));
+        if ("DRAFT".equals(locked.status()) ||
+                (receive && locked.officerId() != null && !actor.equals(locked.officerId())) ||
+                (!receive && !actor.equals(locked.officerId())))
+            throw missing("Không tìm thấy hồ sơ trong phạm vi xử lý.");
+        if (locked.version() != expectedVersion)
+            throw new Failure(412, "STALE_VERSION", "Hồ sơ đã được cập nhật. Hãy tải lại trước khi thao tác.");
+        String from = receive ? "SUBMITTED" : "RECEIVED";
+        String to = receive ? "RECEIVED" : "UNDER_REVIEW";
+        if (!from.equals(locked.status()) || (receive && locked.officerId() != null))
+            throw new Failure(409, "INVALID_STATE", "Trạng thái hồ sơ không cho phép thao tác này.");
+        UUID submissionId = repo.latestSubmissionId(id)
+                .orElseThrow(() -> new Failure(409, "SUBMISSION_MISSING", "Hồ sơ chưa có bản nộp."));
+        repo.changeStatus(id, actor, to, expectedVersion, receive);
+        repo.insertHistory(id, submissionId, actor, receive ? "RECEIVE" : "REVIEW",
+                from, to, expectedVersion + 1);
+        return new ActionResult(to, expectedVersion + 1);
+    }
+
+    private long version(String match) {
+        if (match == null) throw new Failure(428, "IF_MATCH_REQUIRED", "Thiếu If-Match.");
+        if (!match.matches("\"[0-9]+\"")) throw bad("INVALID_ETAG", "If-Match không hợp lệ.");
+        try { return Long.parseLong(match.substring(1, match.length() - 1)); }
+        catch (NumberFormatException error) { throw bad("INVALID_ETAG", "If-Match không hợp lệ."); }
     }
 
     public Opened openFile(UUID actor, UUID id, int round, UUID fileId) {

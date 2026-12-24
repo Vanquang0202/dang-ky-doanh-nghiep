@@ -22,6 +22,7 @@ public class OfficerApplicationRepository {
     public record Scope(Summary summary, UUID officerId, UUID schemaId, int revisionNo,
                         String sourceRef) {}
     public record FileObject(String objectKey, String originalName, String mediaType, long sizeBytes) {}
+    public record Locked(String status, UUID officerId, long version) {}
 
     private static final String BASE = """
             SELECT a.id,a.code,a.officer_id,a.schema_id,a.enterprise_name,a.status::text AS status,
@@ -119,6 +120,36 @@ public class OfficerApplicationRepository {
                 """).params(appId, actor, round, fileId).query((rs, row) -> new FileObject(
                 rs.getString("object_key"), rs.getString("original_name"),
                 rs.getString("media_type"), rs.getLong("size_bytes"))).optional();
+    }
+
+    public Optional<Locked> lock(UUID id) {
+        return db.sql("SELECT status::text AS status,officer_id,version FROM applications WHERE id=? FOR UPDATE")
+                .param(id).query((rs, row) -> new Locked(rs.getString("status"),
+                        rs.getObject("officer_id", UUID.class), rs.getLong("version"))).optional();
+    }
+
+    public Optional<UUID> latestSubmissionId(UUID id) {
+        return db.sql("SELECT id FROM application_submissions WHERE app_id=? ORDER BY round_no DESC LIMIT 1")
+                .param(id).query(UUID.class).optional();
+    }
+
+    public void changeStatus(UUID id, UUID actor, String status, long expectedVersion, boolean receive) {
+        int count = db.sql("""
+                UPDATE applications SET status=CAST(? AS app_status),
+                    officer_id=CASE WHEN ? THEN ? ELSE officer_id END,
+                    updated_at=clock_timestamp(),version=version+1
+                WHERE id=? AND version=?
+                """).params(status, receive, actor, id, expectedVersion).update();
+        if (count != 1) throw new IllegalStateException("Hồ sơ đã thay đổi sau khi khóa.");
+    }
+
+    public void insertHistory(UUID id, UUID submissionId, UUID actor, String action,
+                              String from, String to, long version) {
+        db.sql("""
+                INSERT INTO application_status_history
+                    (app_id,submission_id,actor_id,action,from_status,to_status,app_version)
+                VALUES (?,?,?,?,CAST(? AS app_status),CAST(? AS app_status),?)
+                """).params(id, submissionId, actor, action, from, to, version).update();
     }
 
     private Scope scope(ResultSet rs) throws SQLException {
