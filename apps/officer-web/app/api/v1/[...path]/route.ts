@@ -7,7 +7,11 @@ function handler(request: NextRequest) {
   const revisions = /^\/api\/v1\/procedures\/P0[1-5]\/schemas$/.test(path);
   const detail = /^\/api\/v1\/schemas\/[a-f0-9-]{36}$/.test(path);
   const publish = /^\/api\/v1\/schemas\/[a-f0-9-]{36}\/publish$/.test(path);
-  return forward(request, (request.method === "GET" && (list || revisions || detail))
+  const uuid = "[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}";
+  const applications = path === "/api/v1/applications";
+  const application = new RegExp(`^/api/v1/applications/${uuid}$`).test(path);
+  const content = new RegExp(`^/api/v1/applications/${uuid}/submissions/[1-9]\\d*/files/${uuid}/content$`).test(path);
+  return forward(request, (request.method === "GET" && (list || revisions || detail || applications || application || content))
     || (request.method === "POST" && (revisions || publish)) || (request.method === "PUT" && detail));
 }
 

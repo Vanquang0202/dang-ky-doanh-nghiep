@@ -119,7 +119,7 @@ export function Portal({
 
   const pageName =
     path.startsWith("/applications/") ? "Chi tiết hồ sơ" :
-    path === "/applications" ? "Hồ sơ của tôi" :
+    path === "/applications" ? (officer ? "Quản lý hồ sơ" : "Hồ sơ của tôi") :
     path.startsWith("/procedures/") ? "Biểu mẫu thủ tục" :
     path === "/forms"
       ? "Quản lý phiên bản"
@@ -131,19 +131,19 @@ export function Portal({
     href: string,
     label: string,
     icon: string
-  ) => (
-    <Link
-      href={href}
-      className={
-        "dk-nav-link" +
-        (path === href ? " is-active" : "")
-      }
-      aria-current={path === href ? "page" : undefined}
-    >
-      <Icon name={icon} />
-      <span>{label}</span>
-    </Link>
-  );
+  ) => {
+    const active = path === href || (href === "/applications" && path.startsWith("/applications/"));
+    return (
+      <Link
+        href={href}
+        className={"dk-nav-link" + (active ? " is-active" : "")}
+        aria-current={active ? "page" : undefined}
+      >
+        <Icon name={icon} />
+        <span>{label}</span>
+      </Link>
+    );
+  };
 
   return (
     <div className={officer ? "dk-shell dk-staff" : "dk-shell dk-public"}>
@@ -172,13 +172,8 @@ export function Portal({
             navItem("/forms", "Quản lý biểu mẫu", "file")
           )}
 
-          {officer && (
-            <div className="dk-nav-disabled">
-              <Icon name="folder" />
-              <span>Quản lý hồ sơ</span>
-              <small>Sắp có</small>
-            </div>
-          )}
+          {officer && user.roles.includes("OFFICER") &&
+            navItem("/applications", "Quản lý hồ sơ", "folder")}
 
           {!officer && (
             <>
@@ -462,22 +457,19 @@ export function OfficerDashboard() {
           </article>
         )}
 
-        <article className="dk-feature-card">
+        {session.user.roles.includes("OFFICER") && <article className="dk-feature-card">
           <div className="dk-card-icon muted">
             <Icon name="folder" />
           </div>
 
           <h3>Quản lý hồ sơ</h3>
 
-          <p>
-            Tiếp nhận, thẩm định, yêu cầu bổ sung
-            và trả kết quả hồ sơ đăng ký doanh nghiệp.
-          </p>
+          <p>Xem hàng chờ, hồ sơ được giao và nội dung các lần nộp.</p>
 
-          <span className="dk-coming-soon">
-            Đang phát triển
-          </span>
-        </article>
+          <Link href="/applications" className="dk-primary-link">
+            Xem hồ sơ <Icon name="arrow" />
+          </Link>
+        </article>}
       </div>
     </div>
   );

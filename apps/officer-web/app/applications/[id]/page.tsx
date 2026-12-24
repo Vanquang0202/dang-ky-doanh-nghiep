@@ -1,0 +1,130 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import Script from "next/script";
+import { preinit } from "react-dom";
+import { useParams } from "next/navigation";
+import { useSession } from "../../../../../libs/portal/session";
+import { ApiError, dateLabel, request, statusLabel, type AttachedFile, type Detail } from "../api";
+import "../style.css";
+
+type Renderer = { destroy: () => void; setSubmission: (value: { data: Record<string, unknown> }) => Promise<unknown> };
+type Runtime = { createForm: (element: HTMLElement, schema: object, options: object) => Promise<Renderer> };
+
+export default function ApplicationDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const { session, update } = useSession();
+  const token = session?.token;
+  const allowed = session?.user.roles.includes("OFFICER") ?? false;
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [ready, setReady] = useState(false);
+  const [renderError, setRenderError] = useState("");
+  const [downloadError, setDownloadError] = useState("");
+  const [downloading, setDownloading] = useState<string | null>(null);
+  const host = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!token || !allowed) return;
+    const controller = new AbortController();
+    setLoading(true); setDetail(null); setError("");
+    request<Detail>("/applications/" + encodeURIComponent(id), token, controller.signal)
+      .then(data => { if (!controller.signal.aborted) setDetail(data); })
+      .catch(cause => {
+        if (controller.signal.aborted) return;
+        if (cause instanceof ApiError && cause.status === 401) update(null);
+        setError(cause instanceof ApiError ? cause.message : "Không kết nối được dịch vụ hồ sơ.");
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [id, token, allowed, update]);
+
+  useEffect(() => {
+    if (!ready || !detail?.schemaJson || !detail.submission || !host.current) return;
+    let active = true;
+    let renderer: Renderer | null = null;
+    const element = document.createElement("div");
+    host.current.replaceChildren(element);
+    setRenderError("");
+    const runtime = (window as unknown as { Formio?: Runtime }).Formio;
+    if (typeof runtime?.createForm !== "function") {
+      setRenderError("Không tải được Form.io. Hãy tải lại trang.");
+      return () => { active = false; element.remove(); };
+    }
+    try {
+      runtime.createForm(element, structuredClone(detail.schemaJson), { noEval: true, readOnly: true,
+        language: "vi", i18n: { vi: { "Add Another": "Thêm dòng", "Add Another Row": "Thêm dòng" } } })
+        .then(async instance => {
+          if (!active) { instance.destroy(); return; }
+          renderer = instance;
+          await instance.setSubmission({ data: detail.submission!.data || {} });
+        })
+        .catch(() => { if (active) setRenderError("Không hiển thị được dữ liệu biểu mẫu."); });
+    } catch {
+      setRenderError("Không khởi tạo được Form.io.");
+    }
+    return () => { active = false; renderer?.destroy(); element.remove(); };
+  }, [ready, detail]);
+
+  async function download(file: AttachedFile) {
+    if (!token || !detail?.submission || downloading) return;
+    setDownloading(file.fileId); setDownloadError("");
+    try {
+      const path = `/api/v1/applications/${encodeURIComponent(id)}/submissions/${detail.submission.round}/files/${file.fileId}/content`;
+      const response = await fetch(path, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
+      if (!response.ok) {
+        if (response.status === 401) update(null);
+        const body = await response.json().catch(() => ({}));
+        throw new ApiError(response.status, body.message || (response.status === 404
+          ? "File không còn trong lần nộp này." : "Không tải được file."));
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url; link.download = file.originalName; link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch (cause) {
+      setDownloadError(cause instanceof ApiError ? cause.message : "Không kết nối được dịch vụ file.");
+    } finally { setDownloading(null); }
+  }
+
+  preinit("/formio.css", { as: "style" });
+  if (!session) return null;
+  if (!allowed) return <div className="officer-applications"><p role="alert">Bạn không có quyền xem hồ sơ.</p></div>;
+
+  const app = detail?.application;
+  return <div className="officer-applications">
+    <Script src="/formio.js" onReady={() => setReady(true)} onError={() => setRenderError("Không tải được Form.io.")} />
+    <div className="oa-heading"><div><Link href="/applications">← Danh sách hồ sơ</Link>
+      <h1>{app ? `Hồ sơ ${app.code}` : "Chi tiết hồ sơ"}</h1>
+      {app && <p>{app.procedureCode} · {app.procedureName}</p>}</div></div>
+    {loading && <p role="status">Đang tải hồ sơ…</p>}
+    {error && <p role="alert" className="oa-error">{error}</p>}
+    {detail && <>
+      <div className="oa-metadata">
+        <div><span>Doanh nghiệp</span><b>{app?.enterpriseName || "Chưa có tên"}</b></div>
+        <div><span>Trạng thái</span><b>{statusLabel(app!.status)}</b></div>
+        <div><span>Lần nộp</span><b>{app!.latestRound || "—"}</b></div>
+        <div><span>Cập nhật</span><b>{dateLabel(app!.updatedAt)}</b></div>
+      </div>
+      {!detail.submission || !detail.schemaJson ?
+        <div className="oa-empty" role="status">Hồ sơ đang ở hàng chờ. Nội dung bản nộp chỉ hiển thị sau khi hồ sơ được giao xử lý.</div> : <>
+          <div className="oa-section"><h2>Thông tin đã nộp</h2>
+            <p>Biểu mẫu phiên bản {detail.revisionNo}, lần nộp {detail.submission.round} ngày {dateLabel(detail.submission.submittedAt)}.</p>
+            {renderError && <p role="alert">{renderError}</p>}
+            <fieldset className="oa-readonly" disabled><div className="io oa-renderer" ref={host} /></fieldset>
+          </div>
+          <div className="oa-section"><h2>Giấy tờ đã nộp</h2>
+            {downloadError && <p role="alert">{downloadError}</p>}
+            {detail.files.length === 0 ? <p>Không có giấy tờ trong lần nộp này.</p> :
+              <ul className="oa-files">{detail.files.map(file => <li key={file.fileId}>
+                <div><b>{file.documentLabel}</b><span>{file.originalName} · {(file.sizeBytes / 1048576).toFixed(2)} MB</span></div>
+                <button type="button" className="oa-secondary" disabled={downloading !== null}
+                  onClick={() => void download(file)}>{downloading === file.fileId ? "Đang tải…" : "Tải xuống"}</button>
+              </li>)}</ul>}
+          </div>
+        </>}
+    </>}
+  </div>;
+}
