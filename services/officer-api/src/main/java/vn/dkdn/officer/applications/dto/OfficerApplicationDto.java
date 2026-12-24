@@ -14,6 +14,8 @@ public final class OfficerApplicationDto {
 
     public record Page(List<Summary> items, String nextCursor) {}
 
+    public record ActionResult(String status, long version) {}
+
     public record Submission(UUID id, int round, UUID submittedBy, Instant submittedAt,
                              JsonNode data) {}
 

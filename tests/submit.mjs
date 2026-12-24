@@ -340,17 +340,37 @@ async function run() {
   assert.equal(badId.data.code, "INVALID_ID");
   await call(officer, "GET", "/applications/" + randomUUID(), manager,
     undefined, undefined, 404);
+  await call(officer, "POST", first.path + "/receive", null, undefined, submitted.etag, 401);
+  await call(officer, "POST", first.path + "/receive", owner, undefined, submitted.etag, 401);
+  await call(officer, "POST", first.path + "/receive", citizenWithOfficerIssuer,
+    undefined, submitted.etag, 403);
+  assert.equal((await o("POST", first.path + "/receive", undefined, undefined, 428)).data.code,
+    "IF_MATCH_REQUIRED");
+  assert.equal((await o("POST", first.path + "/receive", undefined, "wrong", 400)).data.code,
+    "INVALID_ETAG");
+  assert.equal((await o("POST", first.path + "/receive", {}, submitted.etag, 400)).data.code,
+    "INVALID_BODY");
+  assert.equal((await o("POST", first.path + "/receive", undefined, '"0"', 412)).data.code,
+    "STALE_VERSION");
+  await o("POST", "/applications/not-a-uuid/receive", undefined, submitted.etag, 400);
+  await o("POST", "/applications/" + randomUUID() + "/receive", undefined, submitted.etag, 404);
+  await o("POST", "/applications/" + empty.data.id + "/receive", undefined, '"0"', 404);
   const managerId = sql("SELECT id FROM users WHERE login='submit_manager'");
-  sql(`UPDATE applications SET officer_id='${managerId}',status='RECEIVED',version=version+1,
-         updated_at=clock_timestamp() WHERE id='${first.id}';
-       INSERT INTO application_status_history(app_id,submission_id,actor_id,action,
-         from_status,to_status,app_version)
-       SELECT id,'${submitted.data.submissionId}','${managerId}','RECEIVE',
-         'SUBMITTED','RECEIVED',version FROM applications WHERE id='${first.id}';`);
+  const received = await o("POST", first.path + "/receive", undefined, submitted.etag, 200);
+  assert.deepEqual(received.data, { status: "RECEIVED", version: submitted.data.version + 1 });
+  assert.equal(received.etag, `"${received.data.version}"`);
+  assert.equal(sql(`SELECT officer_id FROM applications WHERE id='${first.id}'`), managerId);
+  assert.equal(sql(`SELECT count(*) FROM application_status_history WHERE app_id='${first.id}'
+    AND action='RECEIVE' AND submission_id='${submitted.data.submissionId}'`), "1");
+  assert.equal((await o("POST", first.path + "/receive", undefined, submitted.etag, 412)).data.code,
+    "STALE_VERSION");
+  assert.equal((await o("POST", first.path + "/receive", undefined, received.etag, 409)).data.code,
+    "INVALID_STATE");
+  await call(officer, "POST", first.path + "/receive", officer2, undefined, received.etag, 404);
   const assigned = await call(officer, "GET", first.path, manager, undefined, undefined, 200);
   assert.equal(assigned.data.application.status, "RECEIVED");
   assert.equal(assigned.data.application.latestRound, 1);
-  assert.equal(assigned.etag, `"${submitted.data.version + 1}"`);
+  assert.equal(assigned.etag, received.etag);
   assert.equal(assigned.data.submission.id, submitted.data.submissionId);
   assert.equal(assigned.data.submission.round, 1);
   assert.deepEqual(assigned.data.submission.data, { enterpriseName: "Công ty nộp thử" });
@@ -378,7 +398,67 @@ async function run() {
   assert.equal(badRound.data.code, "INVALID_ROUND");
   await call(officer, "GET", first.path + "/submissions/1/files/" + randomUUID() + "/content",
     manager, undefined, undefined, 404);
-  console.log("Officer read API: queue, filter, pagination, assigned snapshot, authorization và download");
+  await call(officer, "POST", first.path + "/review", null, undefined, received.etag, 401);
+  await call(officer, "POST", first.path + "/review", citizenWithOfficerIssuer,
+    undefined, received.etag, 403);
+  await call(officer, "POST", first.path + "/review", officer2, undefined, received.etag, 404);
+  assert.equal((await o("POST", first.path + "/review", undefined, undefined, 428)).data.code,
+    "IF_MATCH_REQUIRED");
+  assert.equal((await o("POST", first.path + "/review", undefined, "bad", 400)).data.code,
+    "INVALID_ETAG");
+  assert.equal((await o("POST", first.path + "/review", undefined, submitted.etag, 412)).data.code,
+    "STALE_VERSION");
+  const reviewed = await o("POST", first.path + "/review", undefined, received.etag, 200);
+  assert.deepEqual(reviewed.data, { status: "UNDER_REVIEW", version: received.data.version + 1 });
+  assert.equal(reviewed.etag, `"${reviewed.data.version}"`);
+  assert.equal(sql(`SELECT count(*) FROM application_status_history WHERE app_id='${first.id}'
+    AND action='REVIEW' AND submission_id='${submitted.data.submissionId}'`), "1");
+  assert.equal((await o("POST", first.path + "/review", undefined, reviewed.etag, 409)).data.code,
+    "INVALID_STATE");
+  assert.equal(sql(`SELECT count(*) FROM application_submissions WHERE app_id='${first.id}'`), "1");
+  assert.equal(sql(`SELECT file_id FROM attachments WHERE submission_id='${submitted.data.submissionId}'`), first.fileId);
+  console.log("Officer receive/review: queue, ETag, snapshot, phân quyền và download");
+
+  console.log("Giai đoạn: hai cán bộ tiếp nhận đồng thời");
+  const raceId = [waitingPage1.data.items[0].id, waitingPage2.data.items[0].id]
+    .find(id => id !== first.id);
+  assert.ok(raceId, "Cần một hồ sơ SUBMITTED khác để thử hai cán bộ tiếp nhận.");
+  const raceDetail = await o("GET", "/applications/" + raceId, undefined, undefined, 200);
+  const receives = await Promise.all([manager, officer2].map(token =>
+    request(officer, "POST", "/applications/" + raceId + "/receive", token, undefined, raceDetail.etag)));
+  assert.deepEqual(receives.map(result => result.status).sort(), [200, 404]);
+  const winner = receives[0].status === 200 ? managerId : sql("SELECT id FROM users WHERE login='submit_officer2'");
+  assert.equal(sql(`SELECT officer_id FROM applications WHERE id='${raceId}'`), winner);
+  const expectedVersion = Number(raceDetail.etag.slice(1, -1)) + 1;
+  assert.equal(sql(`SELECT version FROM applications WHERE id='${raceId}'`), String(expectedVersion));
+  assert.equal(receives.find(result => result.status === 200).etag, `"${expectedVersion}"`);
+  assert.equal(sql(`SELECT count(*) FROM application_status_history WHERE app_id='${raceId}' AND action='RECEIVE'`), "1");
+  console.log("Hai cán bộ tiếp nhận: một thành công, một bị từ chối, không ghi đè người xử lý");
+
+  console.log("Giai đoạn: rollback khi ghi lịch sử tiếp nhận lỗi");
+  const receiveRollback = await prepare("Công ty thử rollback tiếp nhận");
+  const rollbackSubmit = await c("POST", receiveRollback.path + "/submit", owner,
+    undefined, receiveRollback.etag, 200);
+  const historyBefore = sql(`SELECT count(*) FROM application_status_history WHERE app_id='${receiveRollback.id}'`);
+  sql(`CREATE FUNCTION fail_receive_history() RETURNS trigger LANGUAGE plpgsql AS $$
+       BEGIN IF NEW.app_id='${receiveRollback.id}' AND NEW.action='RECEIVE'
+         THEN RAISE EXCEPTION 'forced receive history failure'; END IF;
+       RETURN NEW; END $$;
+       CREATE TRIGGER fail_receive_history BEFORE INSERT ON application_status_history
+       FOR EACH ROW EXECUTE FUNCTION fail_receive_history();`);
+  try {
+    await o("POST", receiveRollback.path + "/receive", undefined, rollbackSubmit.etag, 500);
+    assert.equal(sql(`SELECT status::text || ':' || version || ':' || (officer_id IS NULL)
+      FROM applications WHERE id='${receiveRollback.id}'`), `SUBMITTED:${rollbackSubmit.data.version}:true`);
+    assert.equal(sql(`SELECT count(*) FROM application_status_history WHERE app_id='${receiveRollback.id}'`),
+      historyBefore);
+    assert.equal(sql(`SELECT count(*) FROM application_submissions WHERE app_id='${receiveRollback.id}'`), "1");
+    assert.equal(sql(`SELECT file_id FROM attachments WHERE app_id='${receiveRollback.id}'`), receiveRollback.fileId);
+  } finally {
+    sql("DROP TRIGGER fail_receive_history ON application_status_history; DROP FUNCTION fail_receive_history()");
+  }
+  await o("POST", receiveRollback.path + "/receive", undefined, rollbackSubmit.etag, 200);
+  console.log("Rollback tiếp nhận: applications, submission, attachments và history giữ nguyên");
 
   console.log("Giai đoạn: concurrency");
   const concurrent = await prepare("Công ty cạnh tranh");
