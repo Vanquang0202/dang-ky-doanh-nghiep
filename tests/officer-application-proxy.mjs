@@ -51,7 +51,7 @@ const missing = await api("/applications/" + randomUUID(), { headers });
 assert.equal(missing.status, 404);
 assert.equal((await missing.json()).code, "NOT_FOUND", "UUID hợp lệ phải tới BE");
 const uuid = randomUUID();
-for (const action of ["receive", "review"]) {
+for (const action of ["receive", "review", "supplement"]) {
   const path = `/applications/${uuid}/${action}`;
   assert.equal((await api(path, { method: "POST" })).status, 401,
     `POST ${action} hợp lệ phải tới Security của BE`);
@@ -71,7 +71,9 @@ for (const [method, path] of [
   ["POST", "/applications"], ["POST", `/applications/${uuid}`],
   ["POST", "/applications/not-a-uuid/receive"],
   ["POST", "/applications/not-a-uuid/review"],
+  ["POST", "/applications/not-a-uuid/supplement"],
   ["GET", `/applications/${uuid}/receive`], ["GET", `/applications/${uuid}/review`],
+  ["GET", `/applications/${uuid}/supplement`], ["PUT", `/applications/${uuid}/supplement`],
   ["PUT", `/applications/${uuid}/receive`],
   ["PUT", `/applications/${uuid}`], ["GET", "/internal"],
 ]) {

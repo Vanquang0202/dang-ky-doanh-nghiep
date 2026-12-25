@@ -25,6 +25,8 @@ export default function ApplicationDetailPage() {
   const [actionError, setActionError] = useState("");
   const [success, setSuccess] = useState("");
   const [busy, setBusy] = useState(false);
+  const [reason, setReason] = useState("");
+  const [reasonError, setReasonError] = useState("");
   const [needsReload, setNeedsReload] = useState(false);
   const [reload, setReload] = useState(0);
   const [ready, setReady] = useState(false);
@@ -52,27 +54,38 @@ export default function ApplicationDetailPage() {
     return () => controller.abort();
   }, [id, token, allowed, update, reload]);
 
-  async function transition(action: "receive" | "review") {
+  async function transition(action: "receive" | "review" | "supplement") {
     if (!token || !detail || !etag || busyRef.current || needsReload || loading) return;
-    const expected = action === "receive" ? "RECEIVED" : "UNDER_REVIEW";
-    if (!window.confirm(action === "receive"
-      ? "Bạn có chắc muốn tiếp nhận hồ sơ này?" : "Bạn có chắc muốn bắt đầu xét duyệt hồ sơ này?")) return;
+    const trimmedReason = reason.trim();
+    if (action === "supplement" && (!trimmedReason || trimmedReason.length > 2000)) {
+      setReasonError("Lý do bổ sung phải từ 1 đến 2000 ký tự."); return;
+    }
+    const expected = action === "receive" ? "RECEIVED" :
+      action === "review" ? "UNDER_REVIEW" : "SUPPLEMENT_REQUIRED";
+    if (!window.confirm(action === "receive" ? "Bạn có chắc muốn tiếp nhận hồ sơ này?" :
+      action === "review" ? "Bạn có chắc muốn bắt đầu xét duyệt hồ sơ này?" :
+        "Bạn có chắc muốn yêu cầu người dân bổ sung hồ sơ?")) return;
     busyRef.current = true; setBusy(true); setActionError(""); setSuccess("");
     try {
       const result = await requestWithEtag<ActionResult>(
         "/applications/" + encodeURIComponent(id) + "/" + action, token,
-        { method: "POST", etag, signal: AbortSignal.timeout(15000) });
+        { method: "POST", etag, signal: AbortSignal.timeout(15000),
+          ...(action === "supplement" ? { body: { reason: trimmedReason } } : {}) });
       if (result.data.status !== expected || result.etag !== `"${result.data.version}"`)
         throw new Error("Phản hồi chưa xác định được kết quả. Hãy tải lại hồ sơ.");
       setNeedsReload(true);
-      setSuccess(action === "receive" ? "Đã tiếp nhận hồ sơ." : "Đã bắt đầu xét duyệt hồ sơ.");
+      if (action === "supplement") { setReason(""); setReasonError(""); }
+      setSuccess(action === "receive" ? "Đã tiếp nhận hồ sơ." :
+        action === "review" ? "Đã bắt đầu xét duyệt hồ sơ." : "Đã yêu cầu bổ sung hồ sơ.");
       setReload(value => value + 1);
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) update(null);
-      setNeedsReload(true);
+      const invalidReason = action === "supplement" && cause instanceof ApiError && cause.status === 400;
+      setNeedsReload(!invalidReason);
       const message = cause instanceof ApiError ? cause.message :
         "Chưa xác định được kết quả thao tác do mất kết nối.";
-      setActionError(message + " Tải lại hồ sơ trước khi thao tác tiếp.");
+      setActionError(message + (invalidReason ? "" :
+        " Tải lại hồ sơ trước khi thao tác tiếp."));
     } finally { busyRef.current = false; setBusy(false); }
   }
 
@@ -129,8 +142,9 @@ export default function ApplicationDetailPage() {
   if (!allowed) return <div className="officer-applications"><p role="alert">Bạn không có quyền xem hồ sơ.</p></div>;
 
   const app = detail?.application;
-  const nextAction: "receive" | "review" | null = app?.status === "SUBMITTED" ? "receive" :
-    app?.status === "RECEIVED" ? "review" : null;
+  const nextAction: "receive" | "review" | "supplement" | null = app?.status === "SUBMITTED" ? "receive" :
+    app?.status === "RECEIVED" || app?.status === "RESUBMITTED" ? "review" :
+      app?.status === "UNDER_REVIEW" ? "supplement" : null;
   return <div className="officer-applications">
     <Script src="/formio.js" onReady={() => setReady(true)} onError={() => setRenderError("Không tải được Form.io.")} />
     <div className="oa-heading"><div><Link href="/applications">← Danh sách hồ sơ</Link>
@@ -150,9 +164,20 @@ export default function ApplicationDetailPage() {
       {actionError && <p role="alert" className="oa-error">{actionError}</p>}
       {nextAction &&
         <div className="oa-actions">
+          {nextAction === "supplement" && <div className="oa-reason">
+            <label htmlFor="supplement-reason">Lý do yêu cầu bổ sung</label>
+            <textarea id="supplement-reason" value={reason} maxLength={2000} rows={4}
+              disabled={busy || loading || needsReload || !etag}
+              aria-invalid={!!reasonError} aria-describedby={reasonError ? "supplement-reason-error" : undefined}
+              onChange={event => { setReason(event.target.value); setReasonError(""); }} />
+            <span>{reason.length}/2000 ký tự</span>
+            {reasonError && <span id="supplement-reason-error" role="alert">{reasonError}</span>}
+          </div>}
           <button type="button" disabled={busy || loading || needsReload || !etag}
             onClick={() => void transition(nextAction)}>{busy ? "Đang xử lý…" :
-              nextAction === "receive" ? "Tiếp nhận" : "Bắt đầu xét duyệt"}</button>
+              nextAction === "receive" ? "Tiếp nhận" :
+                nextAction === "review" ? app?.status === "RESUBMITTED" ? "Xét duyệt lại" : "Bắt đầu xét duyệt" :
+                  "Yêu cầu bổ sung"}</button>
           {(needsReload || !etag) && <span>Cần tải lại dữ liệu và ETag trước khi thao tác.</span>}
           {needsReload && <button type="button" className="oa-secondary" disabled={busy}
             onClick={() => { setActionError(""); setReload(value => value + 1); }}>Tải lại hồ sơ</button>}

@@ -17,19 +17,21 @@ export type Detail = {
     data: Record<string, unknown> } | null;
   files: AttachedFile[];
 };
-export type ActionResult = { status: "RECEIVED" | "UNDER_REVIEW"; version: number };
+export type ActionResult = { status: "RECEIVED" | "UNDER_REVIEW" | "SUPPLEMENT_REQUIRED"; version: number };
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
 export async function requestWithEtag<T>(path: string, token: string,
-  options: { signal?: AbortSignal; method?: "GET" | "POST"; etag?: string } = {}
+  options: { signal?: AbortSignal; method?: "GET" | "POST"; etag?: string; body?: { reason: string } } = {}
 ): Promise<{ data: T; etag: string | null }> {
   const response = await fetch("/api/v1" + path, {
     method: options.method || "GET",
     headers: { Authorization: "Bearer " + token,
-      ...(options.etag ? { "If-Match": options.etag } : {}) },
+      ...(options.etag ? { "If-Match": options.etag } : {}),
+      ...(options.body ? { "Content-Type": "application/json" } : {}) },
+    ...(options.body ? { body: JSON.stringify(options.body) } : {}),
     cache: "no-store", signal: options.signal,
   });
   if (!response.ok) {
