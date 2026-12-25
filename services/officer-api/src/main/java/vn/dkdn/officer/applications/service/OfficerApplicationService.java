@@ -1,5 +1,10 @@
 package vn.dkdn.officer.applications.service;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -30,6 +35,9 @@ public class OfficerApplicationService {
     private final OfficerApplicationRepository repo;
     private final S3Client s3;
     private final String bucket;
+    private final ObjectMapper json = JsonMapper.builder()
+            .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
 
     public OfficerApplicationService(OfficerApplicationRepository repo, S3Client s3,
                                      @Value("${S3_BUCKET:dkdn-local}") String bucket) {
@@ -82,6 +90,26 @@ public class OfficerApplicationService {
         return transition(actor, id, match, false);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ActionResult supplement(UUID actor, UUID id, String match, String body) {
+        long expectedVersion = version(match);
+        var locked = repo.lock(id).orElseThrow(() -> missing("Không tìm thấy hồ sơ."));
+        if (!actor.equals(locked.officerId()))
+            throw missing("Không tìm thấy hồ sơ trong phạm vi xử lý.");
+        if (locked.version() != expectedVersion)
+            throw new Failure(412, "STALE_VERSION", "Hồ sơ đã được cập nhật. Hãy tải lại trước khi thao tác.");
+        if (!"UNDER_REVIEW".equals(locked.status()))
+            throw new Failure(409, "INVALID_STATE", "Chỉ hồ sơ đang xét duyệt mới được yêu cầu bổ sung.");
+        String reason = supplementReason(body);
+        UUID submissionId = repo.latestSubmissionId(id)
+                .orElseThrow(() -> new Failure(409, "SUBMISSION_MISSING", "Hồ sơ chưa có bản nộp."));
+        repo.lockSubmissionFiles(id, submissionId);
+        repo.beginSupplement(id, submissionId, expectedVersion);
+        repo.copySubmissionFiles(id, submissionId);
+        repo.insertSupplementHistory(id, submissionId, actor, reason, expectedVersion + 1);
+        return new ActionResult("SUPPLEMENT_REQUIRED", expectedVersion + 1);
+    }
+
     private ActionResult transition(UUID actor, UUID id, String match, boolean receive) {
         long expectedVersion = version(match);
         var locked = repo.lock(id).orElseThrow(() -> missing("Không tìm thấy hồ sơ."));
@@ -91,9 +119,10 @@ public class OfficerApplicationService {
             throw missing("Không tìm thấy hồ sơ trong phạm vi xử lý.");
         if (locked.version() != expectedVersion)
             throw new Failure(412, "STALE_VERSION", "Hồ sơ đã được cập nhật. Hãy tải lại trước khi thao tác.");
-        String from = receive ? "SUBMITTED" : "RECEIVED";
+        String from = receive ? "SUBMITTED" : locked.status();
         String to = receive ? "RECEIVED" : "UNDER_REVIEW";
-        if (!from.equals(locked.status()) || (receive && locked.officerId() != null))
+        if ((receive && (!from.equals(locked.status()) || locked.officerId() != null)) ||
+                (!receive && !"RECEIVED".equals(from) && !"RESUBMITTED".equals(from)))
             throw new Failure(409, "INVALID_STATE", "Trạng thái hồ sơ không cho phép thao tác này.");
         UUID submissionId = repo.latestSubmissionId(id)
                 .orElseThrow(() -> new Failure(409, "SUBMISSION_MISSING", "Hồ sơ chưa có bản nộp."));
@@ -108,6 +137,23 @@ public class OfficerApplicationService {
         if (!match.matches("\"[0-9]+\"")) throw bad("INVALID_ETAG", "If-Match không hợp lệ.");
         try { return Long.parseLong(match.substring(1, match.length() - 1)); }
         catch (NumberFormatException error) { throw bad("INVALID_ETAG", "If-Match không hợp lệ."); }
+    }
+
+    private String supplementReason(String body) {
+        if (body == null || body.isBlank() || body.length() > 8192)
+            throw bad("INVALID_REASON", "Cần nội dung yêu cầu bổ sung.");
+        try {
+            var request = json.readTree(body);
+            if (request == null || !request.isObject() || request.size() != 1 ||
+                    !request.path("reason").isTextual())
+                throw bad("INVALID_REASON", "Cần JSON chỉ gồm reason dạng chuỗi.");
+            String reason = request.path("reason").asText().strip();
+            if (reason.isBlank() || reason.length() > 2000)
+                throw bad("INVALID_REASON", "Nội dung yêu cầu bổ sung phải từ 1 đến 2000 ký tự.");
+            return reason;
+        } catch (JsonProcessingException error) {
+            throw bad("INVALID_JSON", "JSON không hợp lệ.");
+        }
     }
 
     public Opened openFile(UUID actor, UUID id, int round, UUID fileId) {

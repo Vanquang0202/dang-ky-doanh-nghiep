@@ -133,6 +133,43 @@ public class OfficerApplicationRepository {
                 .param(id).query(UUID.class).optional();
     }
 
+    public void lockSubmissionFiles(UUID appId, UUID submissionId) {
+        db.sql("""
+                SELECT f.id FROM attachments att
+                JOIN stored_files f ON f.id=att.file_id AND f.app_id=att.app_id
+                WHERE att.app_id=? AND att.submission_id=? ORDER BY f.id FOR UPDATE OF f
+                """).params(appId, submissionId).query(UUID.class).list();
+    }
+
+    public void beginSupplement(UUID appId, UUID submissionId, long expectedVersion) {
+        int count = db.sql("""
+                UPDATE applications a SET status='SUPPLEMENT_REQUIRED',
+                    draft_data=(SELECT s.data FROM application_submissions s
+                                WHERE s.id=? AND s.app_id=a.id),
+                    updated_at=clock_timestamp(),version=version+1
+                WHERE a.id=? AND a.status='UNDER_REVIEW' AND a.version=?
+                """).params(submissionId, appId, expectedVersion).update();
+        if (count != 1) throw new IllegalStateException("Hồ sơ đã thay đổi sau khi khóa.");
+    }
+
+    public void copySubmissionFiles(UUID appId, UUID submissionId) {
+        db.sql("""
+                INSERT INTO draft_attachments(app_id,schema_id,document_id,file_id)
+                SELECT att.app_id,att.schema_id,att.document_id,att.file_id
+                FROM attachments att WHERE att.app_id=? AND att.submission_id=?
+                ORDER BY att.file_id
+                """).params(appId, submissionId).update();
+    }
+
+    public void insertSupplementHistory(UUID appId, UUID submissionId, UUID actor,
+                                        String reason, long version) {
+        db.sql("""
+                INSERT INTO application_status_history
+                    (app_id,submission_id,actor_id,action,from_status,to_status,reason,app_version)
+                VALUES (?,?,?,'SUPPLEMENT','UNDER_REVIEW','SUPPLEMENT_REQUIRED',?,?)
+                """).params(appId, submissionId, actor, reason, version).update();
+    }
+
     public void changeStatus(UUID id, UUID actor, String status, long expectedVersion, boolean receive) {
         int count = db.sql("""
                 UPDATE applications SET status=CAST(? AS app_status),

@@ -43,6 +43,41 @@ class OfficerApplicationWorkflowTest {
         verify(repo).insertHistory(APP, SUBMISSION, ACTOR, "REVIEW", "RECEIVED", "UNDER_REVIEW", 9);
     }
 
+    @Test void supplementCopiesLatestSnapshotAndKeepsAssignedOfficer() {
+        when(repo.lock(APP)).thenReturn(Optional.of(new Locked("UNDER_REVIEW", ACTOR, 9)));
+        when(repo.latestSubmissionId(APP)).thenReturn(Optional.of(SUBMISSION));
+        ActionResult result = service.supplement(ACTOR, APP, "\"9\"", "{\"reason\":\" Bổ sung quyết định \"}");
+        assertEquals("SUPPLEMENT_REQUIRED", result.status());
+        assertEquals(10, result.version());
+        var ordered = inOrder(repo);
+        ordered.verify(repo).lock(APP);
+        ordered.verify(repo).latestSubmissionId(APP);
+        ordered.verify(repo).lockSubmissionFiles(APP, SUBMISSION);
+        ordered.verify(repo).beginSupplement(APP, SUBMISSION, 9);
+        ordered.verify(repo).copySubmissionFiles(APP, SUBMISSION);
+        ordered.verify(repo).insertSupplementHistory(APP, SUBMISSION, ACTOR, "Bổ sung quyết định", 10);
+    }
+
+    @Test void supplementRejectsWrongOfficerStateVersionAndReasonBeforeWriting() {
+        when(repo.lock(APP)).thenReturn(Optional.of(new Locked("UNDER_REVIEW", OTHER, 9)));
+        assertFailure(404, "NOT_FOUND", () -> service.supplement(ACTOR, APP, "\"9\"", "{\"reason\":\"A\"}"));
+        when(repo.lock(APP)).thenReturn(Optional.of(new Locked("UNDER_REVIEW", ACTOR, 9)));
+        assertFailure(428, "IF_MATCH_REQUIRED", () -> service.supplement(ACTOR, APP, null, "{\"reason\":\"A\"}"));
+        assertFailure(412, "STALE_VERSION", () -> service.supplement(ACTOR, APP, "\"8\"", "{\"reason\":\"A\"}"));
+        assertFailure(400, "INVALID_REASON", () -> service.supplement(ACTOR, APP, "\"9\"", "{\"reason\":\" \"}"));
+        assertFailure(400, "INVALID_REASON", () -> service.supplement(ACTOR, APP, "\"9\"", "{\"reason\":\"A\",\"x\":1}"));
+        when(repo.lock(APP)).thenReturn(Optional.of(new Locked("RECEIVED", ACTOR, 9)));
+        assertFailure(409, "INVALID_STATE", () -> service.supplement(ACTOR, APP, "\"9\"", "{\"reason\":\"A\"}"));
+        verify(repo, never()).beginSupplement(any(), any(), anyLong());
+    }
+
+    @Test void reviewResubmissionUsesLatestRound() {
+        when(repo.lock(APP)).thenReturn(Optional.of(new Locked("RESUBMITTED", ACTOR, 11)));
+        when(repo.latestSubmissionId(APP)).thenReturn(Optional.of(SUBMISSION));
+        assertEquals("UNDER_REVIEW", service.startReview(ACTOR, APP, "\"11\"").status());
+        verify(repo).insertHistory(APP, SUBMISSION, ACTOR, "REVIEW", "RESUBMITTED", "UNDER_REVIEW", 12);
+    }
+
     @Test void rejectsMissingAndInvalidIfMatchBeforeLock() {
         assertFailure(428, "IF_MATCH_REQUIRED", () -> service.receive(ACTOR, APP, null));
         assertFailure(400, "INVALID_ETAG", () -> service.receive(ACTOR, APP, "7"));
