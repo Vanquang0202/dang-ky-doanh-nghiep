@@ -19,7 +19,9 @@ export type Draft = {
 
 export type Summary = Pick<Draft, "id" | "code" | "procedureName" | "enterpriseName" | "status" | "updatedAt">;
 export type Page = { items: Summary[]; nextCursor: string | null };
-export type SubmitResult = { status: "SUBMITTED"; version: number; round: number; submissionId: string };
+export type SubmitResult = { status: "SUBMITTED" | "RESUBMITTED"; version: number; round: number; submissionId: string };
+export type HistoryEntry = { submissionId: string | null; action: string; fromStatus: string | null;
+  toStatus: string; reason: string | null; occurredAt: string; appVersion: number };
 export type ApiError = { code?: string; message?: string; errors?: Array<{ path: string; message: string }> };
 
 export async function request<T>(url: string, token: string, options: RequestInit = {}): Promise<{ body: T; etag: string | null }> {

@@ -67,13 +67,21 @@ assert.equal((await json(appPath + "/draft", token, "PUT", { data: {}, files: []
   "PUT draft với UUID hợp lệ phải đến BE và yêu cầu If-Match.");
 assert.equal((await json(appPath + "/submit", token, "POST")).status, 428,
   "POST submit với UUID hợp lệ phải đến BE và yêu cầu If-Match.");
+assert.equal((await json(appPath + "/history", token, "GET")).status, 200,
+  "GET history với UUID hợp lệ phải đến BE.");
+assert.equal((await json(appPath + "/resubmit", token, "POST")).status, 428,
+  "POST resubmit với UUID hợp lệ phải đến BE và yêu cầu If-Match.");
 for (const [method, path] of [
   ["GET", "/api/v1/applications/not-a-uuid"],
   ["PUT", "/api/v1/applications/not-a-uuid/draft"],
   ["POST", "/api/v1/applications/not-a-uuid/files"],
   ["POST", "/api/v1/applications/not-a-uuid/submit"],
+  ["GET", "/api/v1/applications/not-a-uuid/history"],
+  ["POST", "/api/v1/applications/not-a-uuid/resubmit"],
   ["GET", appPath + "/files/not-a-uuid/content"],
   ["GET", appPath + "/submit"],
+  ["POST", appPath + "/history"],
+  ["GET", appPath + "/resubmit"],
   ["POST", appPath],
   ["PUT", appPath + "/files"],
   ["GET", "/api/v1/internal"],

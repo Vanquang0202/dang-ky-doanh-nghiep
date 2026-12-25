@@ -8,8 +8,10 @@ function handle(req: NextRequest) {
   const upload=new RegExp(`^/api/v1/applications/${uuid}/files$`).test(path);
   const content=new RegExp(`^/api/v1/applications/${uuid}/files/${uuid}/content$`).test(path);
   const submit=new RegExp(`^/api/v1/applications/${uuid}/submit$`).test(path);
-  const allowed=req.method==="GET" ? /^\/api\/v1\/(?:procedures(?:\/[\w-]+)?|applications)$/.test(path) || detail || content :
-      req.method==="POST" ? /^\/api\/v1\/(?:procedures\/[\w-]+\/validate|applications)$/.test(path) || upload || submit :
+  const history=new RegExp(`^/api/v1/applications/${uuid}/history$`).test(path);
+  const resubmit=new RegExp(`^/api/v1/applications/${uuid}/resubmit$`).test(path);
+  const allowed=req.method==="GET" ? /^\/api\/v1\/(?:procedures(?:\/[\w-]+)?|applications)$/.test(path) || detail || content || history :
+      req.method==="POST" ? /^\/api\/v1\/(?:procedures\/[\w-]+\/validate|applications)$/.test(path) || upload || submit || resubmit :
       req.method==="PUT" && draft;
   return forward(req,allowed);
 }
