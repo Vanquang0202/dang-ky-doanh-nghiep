@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import jakarta.servlet.AsyncEvent;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import vn.dkdn.citizen.applications.dto.ApplicationDto.*;
+import vn.dkdn.citizen.applications.repository.ApplicationRepository.HistoryEntry;
 import vn.dkdn.citizen.applications.service.ApplicationService;
 import vn.dkdn.citizen.applications.service.UploadService;
 import vn.dkdn.citizen.applications.service.UploadService.Uploaded;
@@ -61,6 +63,12 @@ public class ApplicationController {
         return response(service.detail(owner, id));
     }
 
+    @GetMapping("/{id}/history")
+    public List<HistoryEntry> history(
+            @AuthenticationPrincipal(expression = "id") UUID owner, @PathVariable UUID id) {
+        return service.history(owner, id);
+    }
+
     @PutMapping("/{id}/draft")
     public ResponseEntity<Detail> save(@AuthenticationPrincipal(expression = "id") UUID owner,
                                        @PathVariable UUID id,
@@ -75,6 +83,15 @@ public class ApplicationController {
                                                @RequestHeader(value = "If-Match", required = false) String match,
                                                @RequestBody(required = false) String body) {
         SubmitResult result = service.submit(owner, id, match, body);
+        return ResponseEntity.ok().eTag(Long.toString(result.version())).body(result);
+    }
+
+    @PostMapping("/{id}/resubmit")
+    public ResponseEntity<SubmitResult> resubmit(@AuthenticationPrincipal(expression = "id") UUID owner,
+                                                 @PathVariable UUID id,
+                                                 @RequestHeader(value = "If-Match", required = false) String match,
+                                                 @RequestBody(required = false) String body) {
+        SubmitResult result = service.resubmit(owner, id, match, body);
         return ResponseEntity.ok().eTag(Long.toString(result.version())).body(result);
     }
 

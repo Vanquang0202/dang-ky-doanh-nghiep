@@ -244,7 +244,7 @@ public class UploadRepository {
                 .params(appId, owner).query((rs, row) -> new Scope(rs.getObject("schema_id", UUID.class),
                         rs.getString("status"))).optional()
                 .orElseThrow(() -> new ApplicationException(404, "NOT_FOUND", "Không tìm thấy hồ sơ."));
-        if (!scope.status().equals("DRAFT"))
+        if (!scope.status().equals("DRAFT") && !scope.status().equals("SUPPLEMENT_REQUIRED"))
             throw new ApplicationException(409, "NOT_EDITABLE", "Hồ sơ không còn ở trạng thái nháp.");
         return db.sql("SELECT max_file_size,allowed_formats FROM procedure_documents WHERE id=? AND schema_id=?")
                 .params(documentId, scope.schemaId()).query((rs, row) ->
