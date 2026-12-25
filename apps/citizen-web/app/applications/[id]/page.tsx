@@ -6,7 +6,7 @@ import Link from "next/link";
 import Script from "next/script";
 import { preinit } from "react-dom";
 import { useSession } from "../../../../../libs/portal/session";
-import { AttachedFile, DocumentRule, Draft, SubmitResult, UploadedFile, request, errorText } from "../api";
+import { AttachedFile, DocumentRule, Draft, HistoryEntry, SubmitResult, UploadedFile, request, errorText } from "../api";
 import Documents from "./Documents";
 import "../style.css";
 
@@ -44,6 +44,8 @@ export default function DraftPage() {
   const [submitUncertain, setSubmitUncertain] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [documents, setDocuments] = useState<DocumentRule[] | null>();
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [historyError, setHistoryError] = useState("");
   const [selectedFiles, setSelectedFiles] = useState<AttachedFile[]>([]);
   const [fileErrors, setFileErrors] = useState<Record<string, string>>({});
   const [uploadingId, setUploadingId] = useState<string | null>(null);
@@ -82,6 +84,14 @@ export default function DraftPage() {
       setSelectedFiles(attached); setDocuments(result.body.documents);
       setFileErrors({});
       setDraft(result.body); setEtag(result.etag); setStale(false); setSubmitUncertain(false);
+      setHistoryError("");
+      if (result.body.status === "SUPPLEMENT_REQUIRED" || result.body.status === "RESUBMITTED") {
+        try { setHistory((await request<HistoryEntry[]>(url + "/history", token)).body); }
+        catch (error) {
+          setHistory([]); setHistoryError("Không tải được lý do yêu cầu bổ sung. Hãy tải lại hồ sơ.");
+          if ((error as HttpError).status === 401) update(null);
+        }
+      } else setHistory([]);
       markDirty(false); setMessage(""); return true;
     } catch (error) {
       setMessage(errorText(error)); setMessageError(true);
@@ -102,7 +112,7 @@ export default function DraftPage() {
     const schema = structuredClone(draft.schemaJson);
     for (const component of schema.components) if (component.type === "datagrid") component.initEmpty = !component.validate?.minLength;
     const runtime = (window as unknown as { Formio: Formio }).Formio;
-    runtime.createForm(element, schema, { noEval: true, readOnly: draft.status !== "DRAFT", language: "vi", i18n: { vi: { "Add Another": "Thêm dòng", "Add Another Row": "Thêm dòng", required: "Cần nhập {{field}}." } } })
+    runtime.createForm(element, schema, { noEval: true, readOnly: draft.status !== "DRAFT" && draft.status !== "SUPPLEMENT_REQUIRED", language: "vi", i18n: { vi: { "Add Another": "Thêm dòng", "Add Another Row": "Thêm dòng", required: "Cần nhập {{field}}." } } })
       .then(async instance => {
         if (!active) { instance.destroy(); return; }
         await instance.setSubmission({ data: draft.data || {} });
@@ -180,7 +190,9 @@ export default function DraftPage() {
 
   async function submit() {
     const instance = renderer.current;
-    if (!draft?.allowedActions?.includes("SUBMIT") || draft.status !== "DRAFT" || !token || !etag ||
+    const resubmit = draft?.status === "SUPPLEMENT_REQUIRED";
+    if (!draft?.allowedActions?.includes(resubmit ? "RESUBMIT" : "SUBMIT") ||
+      (draft.status !== "DRAFT" && !resubmit) || !token || !etag ||
       !instance || busyRef.current || fileBusyRef.current || stale || submitUncertain || reloading) return;
     const data = instance.submission.data;
     if (!instance.checkValidity(data, true)) {
@@ -200,7 +212,8 @@ export default function DraftPage() {
         setMessage(`Kiểm tra lại số lượng, định dạng và dung lượng của “${document.label}”.`); setMessageError(true); return;
       }
     }
-    if (!window.confirm("Bạn xác nhận nộp hồ sơ? Sau khi nộp, bản này sẽ không thể chỉnh sửa.")) return;
+    if (!window.confirm(resubmit ? "Bạn xác nhận nộp lại hồ sơ bổ sung? Sau khi nộp lại, bản này sẽ không thể chỉnh sửa." :
+      "Bạn xác nhận nộp hồ sơ? Sau khi nộp, bản này sẽ không thể chỉnh sửa.")) return;
     busyRef.current = true; setBusy(true); setSubmitting(true); setMessage(""); setMessageError(false);
     if (host.current) host.current.inert = true;
     let postStarted = false;
@@ -210,10 +223,12 @@ export default function DraftPage() {
       let currentEtag = etag;
       if (hasUnsaved()) currentEtag = await persistDraft(data, [...filesRef.current], currentEtag);
       postStarted = true;
-      const result = await request<SubmitResult>(url + "/submit", token, { method: "POST",
+      const result = await request<SubmitResult>(url + (resubmit ? "/resubmit" : "/submit"), token, { method: "POST",
         headers: { "If-Match": currentEtag }, signal: AbortSignal.timeout(60000) });
+      if (result.body.status !== (resubmit ? "RESUBMITTED" : "SUBMITTED"))
+        throw new Error("Phản hồi nộp hồ sơ không đúng trạng thái. Hãy tải lại hồ sơ.");
       submitted = true;
-      if (await load(true)) setMessage(`Đã nộp hồ sơ. Lần nộp ${result.body.round}.`);
+      if (await load(true)) setMessage(`${resubmit ? "Đã nộp lại" : "Đã nộp"} hồ sơ. Lần nộp ${result.body.round}.`);
       else {
         uncertain = true; setSubmitUncertain(true); setMessageError(true);
         if (host.current) host.current.inert = true;
@@ -248,13 +263,13 @@ export default function DraftPage() {
   }
 
   function removeFile(fileId: string) {
-    if (draft?.status !== "DRAFT" || busyRef.current || fileBusyRef.current || reloading || stale || submitUncertain) return;
+    if ((draft?.status !== "DRAFT" && draft?.status !== "SUPPLEMENT_REQUIRED") || busyRef.current || fileBusyRef.current || reloading || stale || submitUncertain) return;
     const next = filesRef.current.filter(file => file.fileId !== fileId);
     filesRef.current = next; setSelectedFiles(next); markDirty(hasUnsaved());
   }
 
   async function uploadFile(document: DocumentRule, file: File, replaceId?: string) {
-    if (!token || !draft || draft.status !== "DRAFT" || busyRef.current || fileBusyRef.current || reloading || stale || submitUncertain) return;
+    if (!token || !draft || (draft.status !== "DRAFT" && draft.status !== "SUPPLEMENT_REQUIRED") || busyRef.current || fileBusyRef.current || reloading || stale || submitUncertain) return;
     const extension = file.name.toLowerCase().split(".").at(-1);
     const mediaType = extension === "pdf" ? "application/pdf" : extension === "jpg" || extension === "jpeg"
       ? "image/jpeg" : extension === "png" ? "image/png" : "";
@@ -317,18 +332,23 @@ export default function DraftPage() {
   return <div className="draft-editor">
     <Script src="/formio.js" onReady={() => setReady(true)} onError={() => setMessage("Không tải được Form.io.")} />
     <Link href="/applications">← Hồ sơ của tôi</Link>
-    <div className="draft-heading"><div><h1>{draft?.procedureName || "Hồ sơ"}</h1>{draft && <p>{draft.code} · Biểu mẫu phiên bản {draft.revisionNo} · {draft.status === "DRAFT" ? "Bản nháp" : draft.status === "SUBMITTED" ? "Đã nộp" : draft.status}</p>}</div></div>
+    <div className="draft-heading"><div><h1>{draft?.procedureName || "Hồ sơ"}</h1>{draft && <p>{draft.code} · Biểu mẫu phiên bản {draft.revisionNo} · {{ DRAFT: "Bản nháp", SUBMITTED: "Đã nộp", SUPPLEMENT_REQUIRED: "Cần bổ sung", RESUBMITTED: "Đã nộp lại" }[draft.status] || draft.status}</p>}</div></div>
     {message && <p role={messageError || stale || submitUncertain ? "alert" : "status"} className="draft-message">{message}</p>}
     {(stale || submitUncertain) && <button type="button" onClick={reload} disabled={reloading || busy}>{reloading ? "Đang tải lại…" : "Tải lại hồ sơ"}</button>}
     {draft && <><div className="draft-renderer" ref={host} />
-      <Documents documents={documents} files={selectedFiles} submitted={draft.status === "SUBMITTED"} editable={draft.status === "DRAFT" && !stale && !submitUncertain && !reloading}
+      {historyError && <p role="alert" className="draft-message">{historyError}</p>}
+      {(draft.status === "SUPPLEMENT_REQUIRED" || draft.status === "RESUBMITTED") && history.filter(entry => entry.action === "SUPPLEMENT" && entry.reason).slice(-1).map(entry =>
+        <section className="draft-supplement" key={entry.appVersion} aria-label="Yêu cầu bổ sung">
+          <h2>Lý do yêu cầu bổ sung</h2><p>{entry.reason}</p>
+        </section>)}
+      <Documents documents={documents} files={selectedFiles} submitted={draft.status === "SUBMITTED" || draft.status === "RESUBMITTED"} editable={(draft.status === "DRAFT" || draft.status === "SUPPLEMENT_REQUIRED") && !stale && !submitUncertain && !reloading}
         busy={busy || reloading || uploadingId !== null || downloadingId !== null} uploadingId={uploadingId} errors={fileErrors}
         onUpload={uploadFile} onRemove={removeFile} onDownload={downloadFile} />
-      {draft.status === "DRAFT" && <div className="draft-toolbar"><button type="button" onClick={save} disabled={!mounted || !etag || busy || uploadingId !== null || downloadingId !== null || stale || submitUncertain || reloading}>{busy && !submitting ? "Đang lưu…" : "Lưu bản nháp"}</button>
-        {draft.allowedActions?.includes("SUBMIT") && <button type="button" className="draft-submit" onClick={submit} disabled={!mounted || !etag || busy || uploadingId !== null || downloadingId !== null || stale || submitUncertain || reloading}>{submitting ? "Đang nộp…" : "Nộp hồ sơ"}</button>}
+      {(draft.status === "DRAFT" || draft.status === "SUPPLEMENT_REQUIRED") && <div className="draft-toolbar"><button type="button" onClick={save} disabled={!mounted || !etag || busy || uploadingId !== null || downloadingId !== null || stale || submitUncertain || reloading}>{busy && !submitting ? "Đang lưu…" : "Lưu bản nháp"}</button>
+        {draft.allowedActions?.includes(draft.status === "SUPPLEMENT_REQUIRED" ? "RESUBMIT" : "SUBMIT") && <button type="button" className="draft-submit" onClick={submit} disabled={!mounted || !etag || busy || uploadingId !== null || downloadingId !== null || stale || submitUncertain || reloading}>{submitting ? "Đang nộp…" : draft.status === "SUPPLEMENT_REQUIRED" ? "Nộp lại hồ sơ" : "Nộp hồ sơ"}</button>}
         <span>{dirty ? "Có thay đổi chưa lưu" : "Đã đồng bộ"}</span></div>}
-      {draft.status === "SUBMITTED" && <p role="status" className="draft-submitted">Đã nộp hồ sơ · Lần nộp {draft.latestRound}. Thông tin và giấy tờ bên trên được hiển thị ở chế độ chỉ đọc.</p>}
-      {draft.status !== "DRAFT" && draft.status !== "SUBMITTED" && <p role="status">Hồ sơ hiện không ở trạng thái cho phép chỉnh sửa.</p>}
+      {(draft.status === "SUBMITTED" || draft.status === "RESUBMITTED") && <p role="status" className="draft-submitted">{draft.status === "RESUBMITTED" ? "Đã nộp lại" : "Đã nộp"} hồ sơ · Lần nộp {draft.latestRound}. Thông tin và giấy tờ bên trên được hiển thị ở chế độ chỉ đọc.</p>}
+      {!(["DRAFT", "SUPPLEMENT_REQUIRED", "SUBMITTED", "RESUBMITTED"].includes(draft.status)) && <p role="status">Hồ sơ hiện không ở trạng thái cho phép chỉnh sửa.</p>}
     </>}
   </div>;
 }
