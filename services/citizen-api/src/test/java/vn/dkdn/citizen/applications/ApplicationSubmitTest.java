@@ -60,6 +60,54 @@ class ApplicationSubmitTest {
         order.verify(repo).insertSubmitHistory(APP, result.submissionId(), OWNER, 4);
     }
 
+    @Test void resubmitCreatesNextRoundAfterValidatingPinnedSchemaAndFiles() {
+        when(repo.lock(OWNER, APP)).thenReturn(Optional.of(supplementDetail(5, "Công ty B")));
+        when(repo.markResubmitted(OWNER, APP, 5, "Công ty B")).thenReturn(1);
+        var result = service.resubmit(OWNER, APP, "\"5\"", null);
+        assertEquals("RESUBMITTED", result.status());
+        assertEquals(6, result.version());
+        assertEquals(2, result.round());
+        var order = inOrder(repo);
+        order.verify(repo).lock(OWNER, APP);
+        order.verify(repo).draftLinks(APP);
+        order.verify(repo).lockFile(APP, FILE);
+        order.verify(repo).insertResubmission(eq(result.submissionId()), eq(APP), eq(2), any(), eq(OWNER));
+        order.verify(repo).snapshotFiles(result.submissionId(), APP);
+        order.verify(repo).clearDraftFiles(APP);
+        order.verify(repo).markResubmitted(OWNER, APP, 5, "Công ty B");
+        order.verify(repo).insertResubmitHistory(APP, result.submissionId(), OWNER, 6);
+        verify(repo, never()).insertSubmission(any(), any(), any(), any());
+    }
+
+    @Test void resubmitRejectsOtherOwnerStaleStateMissingDataAndHistoryFailure() {
+        when(repo.lock(OWNER, APP)).thenReturn(Optional.empty());
+        assertResubmitError(404, "NOT_FOUND", "\"5\"");
+        when(repo.lock(OWNER, APP)).thenReturn(Optional.of(supplementDetail(5, "Công ty B")));
+        assertResubmitError(412, "STALE_VERSION", "\"4\"");
+        when(repo.lock(OWNER, APP)).thenReturn(Optional.of(detail("DRAFT", 5, "Công ty B")));
+        assertResubmitError(409, "NOT_RESUBMITTABLE", "\"5\"");
+        when(repo.lock(OWNER, APP)).thenReturn(Optional.of(supplementDetail(5, "")));
+        assertResubmitError(422, "VALIDATION_FAILED", "\"5\"");
+        when(repo.lock(OWNER, APP)).thenReturn(Optional.of(supplementDetail(5, "Công ty B")));
+        when(repo.draftLinks(APP)).thenReturn(List.of());
+        assertResubmitError(422, "MISSING_DOCUMENT", "\"5\"");
+        when(repo.draftLinks(APP)).thenReturn(List.of(new DraftLink(DOCUMENT, FILE)));
+        when(repo.markResubmitted(OWNER, APP, 5, "Công ty B")).thenReturn(1);
+        doThrow(new IllegalStateException("history failure"))
+                .when(repo).insertResubmitHistory(eq(APP), any(), eq(OWNER), eq(6L));
+        assertThrows(IllegalStateException.class, () -> service.resubmit(OWNER, APP, "\"5\"", null));
+        verify(repo).snapshotFiles(any(), eq(APP));
+    }
+
+    @Test void supplementalDraftUsesPinnedSchemaAndRetainsPreviousEnterpriseName() {
+        when(repo.lock(OWNER, APP)).thenReturn(Optional.of(supplementDetail(5, "Công ty B")));
+        when(repo.saveDraft(eq(OWNER), eq(APP), eq(5L), any(), eq("Công ty B"))).thenReturn(1);
+        when(repo.find(OWNER, APP)).thenReturn(Optional.of(supplementDetail(6, "Công ty B")));
+        String body = "{\"data\":{\"enterpriseName\":\"Công ty B\"},\"files\":[]}";
+        assertEquals(6, service.save(OWNER, APP, "\"5\"", body).version());
+        verify(repo).replaceDraftFiles(APP, SCHEMA, List.of());
+    }
+
     @Test void rejectsMissingFormFieldAndRequiredDocument() {
         when(repo.lock(OWNER, APP)).thenReturn(Optional.of(detail("DRAFT", 3, "")));
         assertError(422, "VALIDATION_FAILED", "\"3\"", null);
@@ -128,6 +176,21 @@ class ApplicationSubmitTest {
                 () -> service.submit(OWNER, APP, match, body));
         assertEquals(status, error.status());
         assertEquals(code, error.code());
+    }
+
+    private void assertResubmitError(int status, String code, String match) {
+        var error = assertThrows(ApplicationException.class,
+                () -> service.resubmit(OWNER, APP, match, null));
+        assertEquals(status, error.status());
+        assertEquals(code, error.code());
+    }
+
+    private Detail supplementDetail(long version, String name) {
+        Detail draft = detail("SUPPLEMENT_REQUIRED", version, name);
+        return new Detail(draft.id(), draft.code(), draft.procedureCode(), draft.procedureName(),
+                draft.schemaId(), draft.revisionNo(), draft.enterpriseName(), draft.status(),
+                draft.version(), 1, draft.allowedActions(), draft.createdAt(), draft.updatedAt(),
+                draft.sourceRef(), draft.schemaJson(), draft.data(), draft.files(), draft.documents());
     }
 
     private Detail detail(String status, long version, String name) {

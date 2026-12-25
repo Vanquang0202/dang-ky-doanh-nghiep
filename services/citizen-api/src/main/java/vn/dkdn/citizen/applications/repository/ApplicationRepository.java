@@ -25,6 +25,8 @@ public class ApplicationRepository {
     public record DocumentRule(UUID id, int maxFiles, long maxFileSize, List<String> formats) {}
     public record StoredFile(UUID id, UUID appId, String state, Instant purgeAt,
                              Instant deletedAt, String mediaType, long sizeBytes) {}
+    public record HistoryEntry(UUID submissionId, String action, String fromStatus, String toStatus,
+                               String reason, Instant occurredAt, long appVersion) {}
 
     private static final String SELECT = """
             SELECT a.id,a.code,a.schema_id,a.enterprise_name,a.status::text AS status,
@@ -132,6 +134,13 @@ public class ApplicationRepository {
                 """).params(id, appId, data.toString(), actor).update();
     }
 
+    public void insertResubmission(UUID id, UUID appId, int round, JsonNode data, UUID actor) {
+        db.sql("""
+                INSERT INTO application_submissions(id,app_id,round_no,data,submitted_by)
+                VALUES (?,?,?,?::jsonb,?)
+                """).params(id, appId, round, data.toString(), actor).update();
+    }
+
     public void snapshotFiles(UUID submissionId, UUID appId) {
         db.sql("""
                 INSERT INTO attachments(submission_id,app_id,schema_id,document_id,file_id)
@@ -158,6 +167,34 @@ public class ApplicationRepository {
                     (app_id,submission_id,actor_id,action,from_status,to_status,app_version)
                 VALUES (?,?,?,'SUBMIT','DRAFT','SUBMITTED',?)
                 """).params(appId, submissionId, actor, version).update();
+    }
+
+    public int markResubmitted(UUID owner, UUID appId, long version, String enterpriseName) {
+        return db.sql("""
+                UPDATE applications SET status='RESUBMITTED',draft_data=NULL,enterprise_name=?,
+                    version=version+1,updated_at=clock_timestamp()
+                WHERE id=? AND owner_id=? AND status='SUPPLEMENT_REQUIRED' AND version=?
+                """).params(enterpriseName, appId, owner, version).update();
+    }
+
+    public void insertResubmitHistory(UUID appId, UUID submissionId, UUID actor, long version) {
+        db.sql("""
+                INSERT INTO application_status_history
+                    (app_id,submission_id,actor_id,action,from_status,to_status,app_version)
+                VALUES (?,?,?,'RESUBMIT','SUPPLEMENT_REQUIRED','RESUBMITTED',?)
+                """).params(appId, submissionId, actor, version).update();
+    }
+
+    public List<HistoryEntry> history(UUID owner, UUID appId) {
+        return db.sql("""
+                SELECT h.submission_id,h.action,h.from_status::text AS from_status,
+                    h.to_status::text AS to_status,h.reason,h.occurred_at,h.app_version
+                FROM applications a JOIN application_status_history h ON h.app_id=a.id
+                WHERE a.id=? AND a.owner_id=? ORDER BY h.app_version
+                """).params(appId, owner).query((rs, n) -> new HistoryEntry(
+                rs.getObject("submission_id", UUID.class), rs.getString("action"),
+                rs.getString("from_status"), rs.getString("to_status"), rs.getString("reason"),
+                rs.getTimestamp("occurred_at").toInstant(), rs.getLong("app_version"))).list();
     }
 
     public Optional<StoredFile> lockFile(UUID appId, UUID fileId) {
@@ -224,9 +261,10 @@ public class ApplicationRepository {
 
     public int saveDraft(UUID owner, UUID id, long expectedVersion, JsonNode data, String enterpriseName) {
         return db.sql("""
-                UPDATE applications SET draft_data=?::jsonb,enterprise_name=?,
+                UPDATE applications SET draft_data=?::jsonb,
+                    enterprise_name=CASE WHEN status='DRAFT' THEN ? ELSE enterprise_name END,
                     version=version+1,updated_at=clock_timestamp()
-                WHERE id=? AND owner_id=? AND status='DRAFT' AND version=?
+                WHERE id=? AND owner_id=? AND status IN ('DRAFT','SUPPLEMENT_REQUIRED') AND version=?
                 """).params(data.toString(), enterpriseName, id, owner, expectedVersion).update();
     }
 
@@ -251,7 +289,9 @@ public class ApplicationRepository {
     }
 
     private List<String> actions(String status) {
-        return "DRAFT".equals(status) ? List.of("SAVE_DRAFT", "SUBMIT") : List.of();
+        if ("DRAFT".equals(status)) return List.of("SAVE_DRAFT", "SUBMIT");
+        if ("SUPPLEMENT_REQUIRED".equals(status)) return List.of("SAVE_DRAFT", "RESUBMIT");
+        return List.of();
     }
 
     private JsonNode parse(String value) {
