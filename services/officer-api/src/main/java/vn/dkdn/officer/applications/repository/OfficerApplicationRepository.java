@@ -170,6 +170,23 @@ public class OfficerApplicationRepository {
                 """).params(appId, submissionId, actor, reason, version).update();
     }
 
+    public void insertResult(UUID appId, UUID submissionId, UUID actor, String decision, String message) {
+        db.sql("""
+                INSERT INTO application_results(app_id,submission_id,decision,message,decided_by)
+                VALUES (?,?,CAST(? AS app_status),?,?)
+                """).params(appId, submissionId, decision, message, actor).update();
+    }
+
+    public void insertDecisionHistory(UUID appId, UUID submissionId, UUID actor,
+                                      boolean approve, String message, long version) {
+        db.sql("""
+                INSERT INTO application_status_history
+                    (app_id,submission_id,actor_id,action,from_status,to_status,reason,app_version)
+                VALUES (?,?,?,?,'UNDER_REVIEW',CAST(? AS app_status),?,?)
+                """).params(appId, submissionId, actor, approve ? "APPROVE" : "REJECT",
+                        approve ? "APPROVED" : "REJECTED", approve ? null : message, version).update();
+    }
+
     public void changeStatus(UUID id, UUID actor, String status, long expectedVersion, boolean receive) {
         int count = db.sql("""
                 UPDATE applications SET status=CAST(? AS app_status),

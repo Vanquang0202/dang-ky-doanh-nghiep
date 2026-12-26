@@ -86,6 +86,22 @@ public class OfficerApplicationController {
         return ResponseEntity.ok().eTag(Long.toString(result.version())).body(result);
     }
 
+    @PostMapping("/{id}/approve")
+    public ResponseEntity<ActionResult> approve(@AuthenticationPrincipal(expression = "id") UUID actor,
+            @PathVariable UUID id, @RequestHeader(value = "If-Match", required = false) String match,
+            @RequestBody(required = false) String body) {
+        ActionResult result = service.decide(actor, id, match, body, true);
+        return ResponseEntity.ok().eTag(Long.toString(result.version())).body(result);
+    }
+
+    @PostMapping("/{id}/reject")
+    public ResponseEntity<ActionResult> reject(@AuthenticationPrincipal(expression = "id") UUID actor,
+            @PathVariable UUID id, @RequestHeader(value = "If-Match", required = false) String match,
+            @RequestBody(required = false) String body) {
+        ActionResult result = service.decide(actor, id, match, body, false);
+        return ResponseEntity.ok().eTag(Long.toString(result.version())).body(result);
+    }
+
     private void requireEmptyBody(String body) {
         if (body != null && !body.isBlank())
             throw new Failure(400, "INVALID_BODY", "Hành động này không nhận request body.");

@@ -23,6 +23,7 @@ import vn.dkdn.officer.applications.exception.OfficerApplicationErrors.Failure;
 import vn.dkdn.officer.applications.repository.OfficerApplicationRepository;
 import vn.dkdn.officer.applications.repository.OfficerApplicationRepository.FileObject;
 import vn.dkdn.officer.applications.repository.OfficerApplicationRepository.Scope;
+import vn.dkdn.officer.applications.repository.OfficerApplicationRepository.Locked;
 import vn.dkdn.officer.applications.service.OfficerApplicationService;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -40,6 +41,38 @@ class OfficerApplicationServiceTest {
     private final S3Client s3 = mock(S3Client.class);
     private final OfficerApplicationService service = new OfficerApplicationService(repo, s3, "test-bucket");
     private final ObjectMapper json = new ObjectMapper();
+
+    @Test void decisionUsesLatestSubmissionAndResultMessage() {
+        when(repo.lock(APP)).thenReturn(Optional.of(new Locked("UNDER_REVIEW", ACTOR, 3)));
+        when(repo.latestSubmissionId(APP)).thenReturn(Optional.of(SUBMISSION));
+        var approved = service.decide(ACTOR, APP, "\"3\"", "{\"message\":\"Kết quả thử nghiệm\"}", true);
+        assertEquals("APPROVED", approved.status());
+        assertEquals(4, approved.version());
+        verify(repo).insertResult(APP, SUBMISSION, ACTOR, "APPROVED", "Kết quả thử nghiệm");
+        verify(repo).changeStatus(APP, ACTOR, "APPROVED", 3, false);
+        verify(repo).insertDecisionHistory(APP, SUBMISSION, ACTOR, true, "Kết quả thử nghiệm", 4);
+        clearInvocations(repo);
+        var rejected = service.decide(ACTOR, APP, "\"3\"", "{\"reason\":\"  Thiếu căn cứ  \"}", false);
+        assertEquals("REJECTED", rejected.status());
+        verify(repo).insertResult(APP, SUBMISSION, ACTOR, "REJECTED", "Thiếu căn cứ");
+        verify(repo).insertDecisionHistory(APP, SUBMISSION, ACTOR, false, "Thiếu căn cứ", 4);
+    }
+
+    @Test void decisionRejectsScopeStateVersionAndPayloadBeforeWrite() {
+        assertCode("IF_MATCH_REQUIRED", () -> service.decide(ACTOR, APP, null, "{}", true));
+        assertCode("INVALID_ETAG", () -> service.decide(ACTOR, APP, "bad", "{}", true));
+        when(repo.lock(APP)).thenReturn(Optional.of(new Locked("UNDER_REVIEW", UUID.randomUUID(), 3)));
+        assertCode("NOT_FOUND", () -> service.decide(ACTOR, APP, "\"3\"", "{}", true));
+        when(repo.lock(APP)).thenReturn(Optional.of(new Locked("UNDER_REVIEW", ACTOR, 3)));
+        assertCode("STALE_VERSION", () -> service.decide(ACTOR, APP, "\"2\"", "{}", true));
+        when(repo.lock(APP)).thenReturn(Optional.of(new Locked("APPROVED", ACTOR, 3)));
+        assertCode("INVALID_STATE", () -> service.decide(ACTOR, APP, "\"3\"", "{}", true));
+        when(repo.lock(APP)).thenReturn(Optional.of(new Locked("UNDER_REVIEW", ACTOR, 3)));
+        assertCode("INVALID_DECISION", () -> service.decide(ACTOR, APP, "\"3\"", "{\"reason\":\"x\"}", true));
+        assertCode("INVALID_DECISION", () -> service.decide(ACTOR, APP, "\"3\"", "{\"reason\":\" \"}", false));
+        assertCode("INVALID_JSON", () -> service.decide(ACTOR, APP, "\"3\"", "{", true));
+        verify(repo, never()).insertResult(any(), any(), any(), any(), any());
+    }
 
     @Test void waitingListUsesStableCursorAndFilters() {
         var a = scope(APP, null, "SUBMITTED");

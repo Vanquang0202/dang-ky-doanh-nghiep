@@ -110,6 +110,41 @@ public class OfficerApplicationService {
         return new ActionResult("SUPPLEMENT_REQUIRED", expectedVersion + 1);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ActionResult decide(UUID actor, UUID id, String match, String body, boolean approve) {
+        long expectedVersion = version(match);
+        var locked = repo.lock(id).orElseThrow(() -> missing("Không tìm thấy hồ sơ."));
+        if (!actor.equals(locked.officerId()))
+            throw missing("Không tìm thấy hồ sơ trong phạm vi xử lý.");
+        if (locked.version() != expectedVersion)
+            throw new Failure(412, "STALE_VERSION", "Hồ sơ đã được cập nhật. Hãy tải lại trước khi thao tác.");
+        if (!"UNDER_REVIEW".equals(locked.status()))
+            throw new Failure(409, "INVALID_STATE", "Chỉ hồ sơ đang xét duyệt mới được quyết định.");
+        String message = decisionMessage(body, approve ? "message" : "reason");
+        UUID submissionId = repo.latestSubmissionId(id)
+                .orElseThrow(() -> new Failure(409, "SUBMISSION_MISSING", "Hồ sơ chưa có bản nộp."));
+        String decision = approve ? "APPROVED" : "REJECTED";
+        repo.insertResult(id, submissionId, actor, decision, message);
+        repo.changeStatus(id, actor, decision, expectedVersion, false);
+        repo.insertDecisionHistory(id, submissionId, actor, approve, message, expectedVersion + 1);
+        return new ActionResult(decision, expectedVersion + 1);
+    }
+
+    private String decisionMessage(String body, String field) {
+        if (body == null || body.isBlank()) throw bad("INVALID_DECISION", "Thiếu nội dung kết quả.");
+        try {
+            var request = json.readTree(body);
+            if (request == null || !request.isObject() || request.size() != 1 ||
+                    !request.path(field).isTextual())
+                throw bad("INVALID_DECISION", "Cần JSON chỉ gồm " + field + " dạng chuỗi.");
+            String message = request.path(field).asText().strip();
+            if (message.isBlank()) throw bad("INVALID_DECISION", "Nội dung kết quả không được để trống.");
+            return message;
+        } catch (JsonProcessingException error) {
+            throw bad("INVALID_JSON", "JSON không hợp lệ.");
+        }
+    }
+
     private ActionResult transition(UUID actor, UUID id, String match, boolean receive) {
         long expectedVersion = version(match);
         var locked = repo.lock(id).orElseThrow(() -> missing("Không tìm thấy hồ sơ."));
