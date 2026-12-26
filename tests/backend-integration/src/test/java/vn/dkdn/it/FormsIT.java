@@ -14,6 +14,25 @@ class FormsIT extends BackendITSupport {
     private static final String LIST = "/procedures/P02/schemas";
 
     @Test
+    void migratedDocumentTypesRemainAvailableToOfficerApi() {
+        String manager = login(officer(), "canbo01");
+        JsonNode types = checked(officer(), "GET", "/document-types", manager, null, null, 200).get("items");
+        List<String> codes = types.findValuesAsText("code");
+        List<String> expected = List.of("APPLICATION_FORM", "CHARTER", "MEMBER_LIST",
+                "FOUNDING_SHAREHOLDER_LIST", "FOREIGN_INVESTOR_LIST", "BENEFICIAL_OWNER_LIST",
+                "INDIVIDUAL_LEGAL_DOC", "ORGANIZATION_LEGAL_DOC", "REPRESENTATIVE_APPOINTMENT",
+                "INVESTMENT_CERTIFICATE", "OWNER_DECISION", "FILING_AUTHORIZATION");
+        assertTrue(codes.containsAll(expected));
+        assertEquals(expected.size(), codes.stream().filter(expected::contains).count());
+        assertTrue(codes.containsAll(List.of("DEMO_A", "DEMO_B", "DOC_TEST")));
+        assertEquals("1", scalar("SELECT count(*) FROM flyway_schema_history WHERE version='7' AND success"));
+        assertEquals("t", scalar("SELECT has_table_privilege('officer_api','document_types','SELECT')"));
+        assertEquals("f", scalar("SELECT has_table_privilege('officer_api','document_types','INSERT')"));
+        assertEquals("f", scalar("SELECT has_table_privilege('officer_api','document_types','UPDATE')"));
+        assertEquals("f", scalar("SELECT has_table_privilege('officer_api','document_types','DELETE')"));
+    }
+
+    @Test
     void catalogAndAllManagementRoutesRequireFormManager() {
         String manager = login(officer(), "canbo01"), regular = login(officer(), "canbo02");
         var procedures = checked(officer(), "GET", "/procedures", manager, null, null, 200).get("items");

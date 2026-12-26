@@ -128,7 +128,8 @@ abstract class BackendITSupport {
         // Failsafe chạy tuần tự: mỗi test có DB và bucket sạch trong container của riêng module này.
         for (var object : S3.listObjectsV2(ListObjectsV2Request.builder().bucket(BUCKET).build()).contents())
             S3.deleteObject(DeleteObjectRequest.builder().bucket(BUCKET).key(object.key()).build());
-        execute("TRUNCATE users, roles, procedures, document_types CASCADE");
+        execute("TRUNCATE users, roles, procedures CASCADE");
+        execute("DELETE FROM document_types WHERE code IN ('DOC_TEST','DOC_COND')");
         execute("INSERT INTO roles(code) VALUES ('CITIZEN'),('OFFICER'),('FORM_MANAGER')");
         execute("INSERT INTO procedures(code,name) VALUES ('P01','P01 test'),('P02','P02 test')," +
                 "('P03','P03 test'),('P04','P04 test'),('P05','P05 test')");
