@@ -1,0 +1,255 @@
+{
+  "procedureCode": "P02",
+  "purpose": "demo-local",
+  "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P02, Mẫu 3 TT121/2026 và Mẫu 6 TT68/2025",
+  "schemaJson": {
+    "display": "form",
+    "components": [
+      {
+        "key": "enterpriseName",
+        "type": "textfield",
+        "input": true,
+        "label": "Tên doanh nghiệp đề nghị",
+        "validate": {
+          "required": true,
+          "maxLength": 200,
+          "minLength": 1
+        }
+      },
+      {
+        "key": "headquartersAddress",
+        "type": "textfield",
+        "input": true,
+        "label": "Địa chỉ trụ sở chính",
+        "validate": {
+          "required": true,
+          "maxLength": 200,
+          "minLength": 1
+        }
+      },
+      {
+        "key": "legalRepresentativeName",
+        "type": "textfield",
+        "input": true,
+        "label": "Họ tên người đại diện theo pháp luật",
+        "validate": {
+          "required": true,
+          "maxLength": 200,
+          "minLength": 1
+        }
+      },
+      {
+        "key": "charterCapital",
+        "type": "number",
+        "input": true,
+        "label": "Vốn điều lệ dự kiến",
+        "validate": {
+          "min": 0,
+          "required": true
+        }
+      },
+      {
+        "key": "members",
+        "type": "datagrid",
+        "input": true,
+        "label": "Danh sách thành viên",
+        "validate": {
+          "maxLength": 50,
+          "minLength": 2
+        },
+        "components": [
+          {
+            "key": "memberName",
+            "type": "textfield",
+            "input": true,
+            "label": "Tên thành viên",
+            "validate": {
+              "required": true,
+              "maxLength": 200,
+              "minLength": 1
+            }
+          },
+          {
+            "key": "memberKind",
+            "data": {
+              "values": [
+                {
+                  "label": "Cá nhân",
+                  "value": "individual"
+                },
+                {
+                  "label": "Tổ chức",
+                  "value": "organization"
+                }
+              ]
+            },
+            "type": "select",
+            "input": true,
+            "label": "Loại thành viên",
+            "widget": "html5",
+            "dataSrc": "values",
+            "validate": {
+              "required": true
+            }
+          },
+          {
+            "key": "contributionValue",
+            "type": "number",
+            "input": true,
+            "label": "Giá trị phần vốn góp",
+            "validate": {
+              "min": 0,
+              "required": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "hasBeneficialOwners",
+        "data": {
+          "values": [
+            {
+              "label": "Có",
+              "value": "yes"
+            },
+            {
+              "label": "Không",
+              "value": "no"
+            }
+          ]
+        },
+        "type": "select",
+        "input": true,
+        "label": "Có danh sách chủ sở hữu hưởng lợi cần nộp?",
+        "widget": "html5",
+        "dataSrc": "values",
+        "validate": {
+          "required": true
+        }
+      }
+    ]
+  },
+  "documents": [
+    {
+      "typeCode": "APPLICATION_FORM",
+      "label": "Giấy đề nghị đăng ký doanh nghiệp, mẫu 3",
+      "mode": "REQUIRED",
+      "conditionJson": null,
+      "minFiles": 1,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P02, Mẫu 3 TT121/2026 và Mẫu 6 TT68/2025"
+    },
+    {
+      "typeCode": "BENEFICIAL_OWNER_LIST",
+      "label": "Danh sách chủ sở hữu hưởng lợi, mẫu 10",
+      "mode": "CONDITIONAL",
+      "conditionJson": {
+        "op": "EQ",
+        "key": "hasBeneficialOwners",
+        "value": "yes"
+      },
+      "minFiles": 1,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P02, Mẫu 3 TT121/2026 và Mẫu 6 TT68/2025"
+    },
+    {
+      "typeCode": "CHARTER",
+      "label": "Điều lệ công ty",
+      "mode": "REQUIRED",
+      "conditionJson": null,
+      "minFiles": 1,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P02, Mẫu 3 TT121/2026 và Mẫu 6 TT68/2025"
+    },
+    {
+      "typeCode": "FILING_AUTHORIZATION",
+      "label": "Văn bản ủy quyền nộp hồ sơ nếu áp dụng",
+      "mode": "OPTIONAL",
+      "conditionJson": null,
+      "minFiles": 0,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P02, Mẫu 3 TT121/2026 và Mẫu 6 TT68/2025"
+    },
+    {
+      "typeCode": "INDIVIDUAL_LEGAL_DOC",
+      "label": "Giấy tờ pháp lý cá nhân nếu thuộc trường hợp phải nộp",
+      "mode": "OPTIONAL",
+      "conditionJson": null,
+      "minFiles": 0,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P02, Mẫu 3 TT121/2026 và Mẫu 6 TT68/2025"
+    },
+    {
+      "typeCode": "INVESTMENT_CERTIFICATE",
+      "label": "Giấy chứng nhận đăng ký đầu tư nếu áp dụng",
+      "mode": "OPTIONAL",
+      "conditionJson": null,
+      "minFiles": 0,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P02, Mẫu 3 TT121/2026 và Mẫu 6 TT68/2025"
+    },
+    {
+      "typeCode": "MEMBER_LIST",
+      "label": "Danh sách thành viên, mẫu 6",
+      "mode": "REQUIRED",
+      "conditionJson": null,
+      "minFiles": 1,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P02, Mẫu 3 TT121/2026 và Mẫu 6 TT68/2025"
+    },
+    {
+      "typeCode": "ORGANIZATION_LEGAL_DOC",
+      "label": "Giấy tờ pháp lý tổ chức nếu có thành viên tổ chức",
+      "mode": "OPTIONAL",
+      "conditionJson": null,
+      "minFiles": 0,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P02, Mẫu 3 TT121/2026 và Mẫu 6 TT68/2025"
+    },
+    {
+      "typeCode": "REPRESENTATIVE_APPOINTMENT",
+      "label": "Văn bản cử người đại diện nếu áp dụng",
+      "mode": "OPTIONAL",
+      "conditionJson": null,
+      "minFiles": 0,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P02, Mẫu 3 TT121/2026 và Mẫu 6 TT68/2025"
+    }
+  ]
+}

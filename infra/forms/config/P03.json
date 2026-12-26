@@ -1,0 +1,378 @@
+{
+  "procedureCode": "P03",
+  "purpose": "demo-local",
+  "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P03, Mẫu 4 TT121/2026, Mẫu 7-8 TT68/2025",
+  "schemaJson": {
+    "display": "form",
+    "components": [
+      {
+        "key": "enterpriseName",
+        "type": "textfield",
+        "input": true,
+        "label": "Tên doanh nghiệp đề nghị",
+        "validate": {
+          "required": true,
+          "maxLength": 200,
+          "minLength": 1
+        }
+      },
+      {
+        "key": "headquartersAddress",
+        "type": "textfield",
+        "input": true,
+        "label": "Địa chỉ trụ sở chính",
+        "validate": {
+          "required": true,
+          "maxLength": 200,
+          "minLength": 1
+        }
+      },
+      {
+        "key": "legalRepresentativeName",
+        "type": "textfield",
+        "input": true,
+        "label": "Họ tên người đại diện theo pháp luật",
+        "validate": {
+          "required": true,
+          "maxLength": 200,
+          "minLength": 1
+        }
+      },
+      {
+        "key": "charterCapital",
+        "type": "number",
+        "input": true,
+        "label": "Vốn điều lệ dự kiến",
+        "validate": {
+          "min": 0,
+          "required": true
+        }
+      },
+      {
+        "key": "hasFoundingShareholders",
+        "data": {
+          "values": [
+            {
+              "label": "Có",
+              "value": "yes"
+            },
+            {
+              "label": "Không",
+              "value": "no"
+            }
+          ]
+        },
+        "type": "select",
+        "input": true,
+        "label": "Có danh sách cổ đông sáng lập cần nộp?",
+        "widget": "html5",
+        "dataSrc": "values",
+        "validate": {
+          "required": true
+        }
+      },
+      {
+        "key": "foundingShareholders",
+        "type": "datagrid",
+        "input": true,
+        "label": "Danh sách cổ đông sáng lập",
+        "validate": {
+          "maxLength": 100,
+          "minLength": 0
+        },
+        "components": [
+          {
+            "key": "shareholderName",
+            "type": "textfield",
+            "input": true,
+            "label": "Tên cổ đông",
+            "validate": {
+              "required": true,
+              "maxLength": 200,
+              "minLength": 1
+            }
+          },
+          {
+            "key": "shareholderKind",
+            "data": {
+              "values": [
+                {
+                  "label": "Cá nhân",
+                  "value": "individual"
+                },
+                {
+                  "label": "Tổ chức",
+                  "value": "organization"
+                }
+              ]
+            },
+            "type": "select",
+            "input": true,
+            "label": "Loại cổ đông",
+            "widget": "html5",
+            "dataSrc": "values",
+            "validate": {
+              "required": true
+            }
+          },
+          {
+            "key": "shareValue",
+            "type": "number",
+            "input": true,
+            "label": "Giá trị cổ phần đăng ký",
+            "validate": {
+              "min": 0,
+              "required": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "hasForeignInvestors",
+        "data": {
+          "values": [
+            {
+              "label": "Có",
+              "value": "yes"
+            },
+            {
+              "label": "Không",
+              "value": "no"
+            }
+          ]
+        },
+        "type": "select",
+        "input": true,
+        "label": "Có cổ đông là nhà đầu tư nước ngoài?",
+        "widget": "html5",
+        "dataSrc": "values",
+        "validate": {
+          "required": true
+        }
+      },
+      {
+        "key": "foreignInvestors",
+        "type": "datagrid",
+        "input": true,
+        "label": "Danh sách cổ đông là nhà đầu tư nước ngoài",
+        "validate": {
+          "maxLength": 100,
+          "minLength": 0
+        },
+        "components": [
+          {
+            "key": "investorName",
+            "type": "textfield",
+            "input": true,
+            "label": "Tên nhà đầu tư",
+            "validate": {
+              "required": true,
+              "maxLength": 200,
+              "minLength": 1
+            }
+          },
+          {
+            "key": "investorKind",
+            "data": {
+              "values": [
+                {
+                  "label": "Cá nhân",
+                  "value": "individual"
+                },
+                {
+                  "label": "Tổ chức",
+                  "value": "organization"
+                }
+              ]
+            },
+            "type": "select",
+            "input": true,
+            "label": "Loại nhà đầu tư",
+            "widget": "html5",
+            "dataSrc": "values",
+            "validate": {
+              "required": true
+            }
+          },
+          {
+            "key": "investedValue",
+            "type": "number",
+            "input": true,
+            "label": "Giá trị cổ phần đăng ký",
+            "validate": {
+              "min": 0,
+              "required": true
+            }
+          }
+        ]
+      },
+      {
+        "key": "hasBeneficialOwners",
+        "data": {
+          "values": [
+            {
+              "label": "Có",
+              "value": "yes"
+            },
+            {
+              "label": "Không",
+              "value": "no"
+            }
+          ]
+        },
+        "type": "select",
+        "input": true,
+        "label": "Có danh sách chủ sở hữu hưởng lợi cần nộp?",
+        "widget": "html5",
+        "dataSrc": "values",
+        "validate": {
+          "required": true
+        }
+      }
+    ]
+  },
+  "documents": [
+    {
+      "typeCode": "APPLICATION_FORM",
+      "label": "Giấy đề nghị đăng ký doanh nghiệp, mẫu 4",
+      "mode": "REQUIRED",
+      "conditionJson": null,
+      "minFiles": 1,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P03, Mẫu 4 TT121/2026, Mẫu 7-8 TT68/2025"
+    },
+    {
+      "typeCode": "BENEFICIAL_OWNER_LIST",
+      "label": "Danh sách chủ sở hữu hưởng lợi, mẫu 10",
+      "mode": "CONDITIONAL",
+      "conditionJson": {
+        "op": "EQ",
+        "key": "hasBeneficialOwners",
+        "value": "yes"
+      },
+      "minFiles": 1,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P03, Mẫu 4 TT121/2026, Mẫu 7-8 TT68/2025"
+    },
+    {
+      "typeCode": "CHARTER",
+      "label": "Điều lệ công ty",
+      "mode": "REQUIRED",
+      "conditionJson": null,
+      "minFiles": 1,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P03, Mẫu 4 TT121/2026, Mẫu 7-8 TT68/2025"
+    },
+    {
+      "typeCode": "FILING_AUTHORIZATION",
+      "label": "Văn bản ủy quyền nộp hồ sơ nếu áp dụng",
+      "mode": "OPTIONAL",
+      "conditionJson": null,
+      "minFiles": 0,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P03, Mẫu 4 TT121/2026, Mẫu 7-8 TT68/2025"
+    },
+    {
+      "typeCode": "FOREIGN_INVESTOR_LIST",
+      "label": "Danh sách cổ đông là nhà đầu tư nước ngoài, mẫu 8",
+      "mode": "CONDITIONAL",
+      "conditionJson": {
+        "op": "EQ",
+        "key": "hasForeignInvestors",
+        "value": "yes"
+      },
+      "minFiles": 1,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P03, Mẫu 4 TT121/2026, Mẫu 7-8 TT68/2025"
+    },
+    {
+      "typeCode": "FOUNDING_SHAREHOLDER_LIST",
+      "label": "Danh sách cổ đông sáng lập, mẫu 7",
+      "mode": "CONDITIONAL",
+      "conditionJson": {
+        "op": "EQ",
+        "key": "hasFoundingShareholders",
+        "value": "yes"
+      },
+      "minFiles": 1,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P03, Mẫu 4 TT121/2026, Mẫu 7-8 TT68/2025"
+    },
+    {
+      "typeCode": "INDIVIDUAL_LEGAL_DOC",
+      "label": "Giấy tờ pháp lý cá nhân nếu thuộc trường hợp phải nộp",
+      "mode": "OPTIONAL",
+      "conditionJson": null,
+      "minFiles": 0,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P03, Mẫu 4 TT121/2026, Mẫu 7-8 TT68/2025"
+    },
+    {
+      "typeCode": "INVESTMENT_CERTIFICATE",
+      "label": "Giấy chứng nhận đăng ký đầu tư nếu áp dụng",
+      "mode": "OPTIONAL",
+      "conditionJson": null,
+      "minFiles": 0,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P03, Mẫu 4 TT121/2026, Mẫu 7-8 TT68/2025"
+    },
+    {
+      "typeCode": "ORGANIZATION_LEGAL_DOC",
+      "label": "Giấy tờ pháp lý tổ chức nếu có cổ đông tổ chức",
+      "mode": "OPTIONAL",
+      "conditionJson": null,
+      "minFiles": 0,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P03, Mẫu 4 TT121/2026, Mẫu 7-8 TT68/2025"
+    },
+    {
+      "typeCode": "REPRESENTATIVE_APPOINTMENT",
+      "label": "Văn bản cử người đại diện nếu áp dụng",
+      "mode": "OPTIONAL",
+      "conditionJson": null,
+      "minFiles": 0,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P03, Mẫu 4 TT121/2026, Mẫu 7-8 TT68/2025"
+    }
+  ]
+}

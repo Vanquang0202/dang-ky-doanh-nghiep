@@ -1,0 +1,125 @@
+{
+  "procedureCode": "P01",
+  "purpose": "demo-local",
+  "sourceRef": "Thử nghiệm kỹ thuật",
+  "schemaJson": {
+    "display": "form",
+    "components": [
+      {
+        "key": "tenDoanhNghiep",
+        "type": "textfield",
+        "input": true,
+        "label": "Tên doanh nghiệp",
+        "validate": {
+          "required": true
+        }
+      },
+      {
+        "key": "diaChiTruSo",
+        "type": "textfield",
+        "input": true,
+        "label": "Địa chỉ trụ sở",
+        "validate": {
+          "required": true
+        }
+      },
+      {
+        "key": "hoTenNguoiDaiDien",
+        "type": "textfield",
+        "input": true,
+        "label": "Họ tên người đại diện",
+        "validate": {
+          "required": true
+        }
+      },
+      {
+        "key": "soDienThoai",
+        "type": "textfield",
+        "input": true,
+        "label": "Số điện thoại",
+        "validate": {
+          "required": true
+        }
+      },
+      {
+        "key": "vonDieuLe",
+        "type": "number",
+        "input": true,
+        "label": "Vốn điều lệ",
+        "validate": {
+          "required": true
+        }
+      },
+      {
+        "key": "nganhNghe",
+        "data": {
+          "values": [
+            {
+              "label": "Công nghệ thông tin",
+              "value": "CNTT"
+            },
+            {
+              "label": "Thương mại",
+              "value": "THUONG_MAI"
+            },
+            {
+              "label": "Xây dựng",
+              "value": "XAY_DUNG"
+            },
+            {
+              "label": "Sản xuất",
+              "value": "SAN_XUAT"
+            },
+            {
+              "label": "Dịch vụ",
+              "value": "DICH_VU"
+            }
+          ]
+        },
+        "type": "select",
+        "input": true,
+        "label": "Ngành nghề kinh doanh",
+        "widget": "html5",
+        "dataSrc": "values",
+        "validate": {
+          "required": true
+        }
+      },
+      {
+        "key": "email",
+        "type": "textfield",
+        "input": true,
+        "label": "Email",
+        "validate": {
+          "required": true
+        }
+      },
+      {
+        "key": "nguoiLienHe",
+        "type": "textfield",
+        "input": true,
+        "label": "Người liên hệ",
+        "validate": {
+          "required": false
+        }
+      }
+    ]
+  },
+  "documents": [
+    {
+      "typeCode": "DEMO_A",
+      "label": "Tài liệu đăng ký doanh nghiệp",
+      "mode": "REQUIRED",
+      "conditionJson": null,
+      "minFiles": 1,
+      "maxFiles": 3,
+      "maxFileSize": 5242880,
+      "allowedFormats": [
+        "application/pdf",
+        "image/jpeg",
+        "image/png"
+      ],
+      "sourceRef": "Thử nghiệm kỹ thuật"
+    }
+  ]
+}
