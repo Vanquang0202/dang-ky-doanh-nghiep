@@ -1,4 +1,10 @@
 REVIEW_PHASE_1.txt
+/architecture-library-*.txt
+/integration-test-log.txt
+/review-*.txt
+/*-review.txt
+/task-*-test-log.txt
+/testing-analysis.txt
 .env
 .env.*
 !/.env.example
