@@ -183,6 +183,11 @@ class SupplementIT extends BackendITSupport {
         assertEquals("2", scalar("SELECT count(*) FROM application_submissions WHERE app_id='" + f.appId + "'"));
         assertEquals("1", scalar("SELECT count(*) FROM application_status_history WHERE app_id='" +
                 f.appId + "' AND action='RESUBMIT'"));
+        assertEquals("1,1", scalar("SELECT string_agg(file_count::text,',' ORDER BY round_no) FROM (" +
+                "SELECT s.round_no,count(a.file_id) AS file_count FROM application_submissions s " +
+                "LEFT JOIN attachments a ON a.submission_id=s.id WHERE s.app_id='" + f.appId +
+                "' GROUP BY s.round_no) counted"));
+        assertEquals("0", scalar("SELECT count(*) FROM application_results WHERE app_id='" + f.appId + "'"));
         assertEquals(required.get("version").asInt() + 1,
                 Integer.parseInt(scalar("SELECT version FROM applications WHERE id='" + f.appId + "'")));
     }
