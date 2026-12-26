@@ -27,6 +27,9 @@ export default function ApplicationDetailPage() {
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState("");
+  const [decision, setDecision] = useState<"approve" | "reject" | null>(null);
+  const [decisionText, setDecisionText] = useState("");
+  const [decisionError, setDecisionError] = useState("");
   const [needsReload, setNeedsReload] = useState(false);
   const [reload, setReload] = useState(0);
   const [ready, setReady] = useState(false);
@@ -54,37 +57,52 @@ export default function ApplicationDetailPage() {
     return () => controller.abort();
   }, [id, token, allowed, update, reload]);
 
-  async function transition(action: "receive" | "review" | "supplement") {
+  async function transition(action: "receive" | "review" | "supplement" | "approve" | "reject") {
     if (!token || !detail || !etag || busyRef.current || needsReload || loading) return;
     const trimmedReason = reason.trim();
     if (action === "supplement" && (!trimmedReason || trimmedReason.length > 2000)) {
       setReasonError("Lý do bổ sung phải từ 1 đến 2000 ký tự."); return;
     }
+    const trimmedDecision = decisionText.trim();
+    if ((action === "approve" || action === "reject") && !trimmedDecision) {
+      setDecisionError(action === "approve" ? "Cần nhập nội dung phê duyệt." : "Cần nhập lý do từ chối."); return;
+    }
     const expected = action === "receive" ? "RECEIVED" :
-      action === "review" ? "UNDER_REVIEW" : "SUPPLEMENT_REQUIRED";
+      action === "review" ? "UNDER_REVIEW" : action === "supplement" ? "SUPPLEMENT_REQUIRED" :
+        action === "approve" ? "APPROVED" : "REJECTED";
     if (!window.confirm(action === "receive" ? "Bạn có chắc muốn tiếp nhận hồ sơ này?" :
       action === "review" ? "Bạn có chắc muốn bắt đầu xét duyệt hồ sơ này?" :
-        "Bạn có chắc muốn yêu cầu người dân bổ sung hồ sơ?")) return;
+        action === "supplement" ? "Bạn có chắc muốn yêu cầu người dân bổ sung hồ sơ?" :
+          action === "approve" ? "Bạn có chắc muốn phê duyệt hồ sơ này?" :
+            "Bạn có chắc muốn từ chối hồ sơ này?")) return;
     busyRef.current = true; setBusy(true); setActionError(""); setSuccess("");
     try {
       const result = await requestWithEtag<ActionResult>(
         "/applications/" + encodeURIComponent(id) + "/" + action, token,
         { method: "POST", etag, signal: AbortSignal.timeout(15000),
-          ...(action === "supplement" ? { body: { reason: trimmedReason } } : {}) });
+          ...(action === "supplement" ? { body: { reason: trimmedReason } } :
+            action === "approve" ? { body: { message: trimmedDecision } } :
+              action === "reject" ? { body: { reason: trimmedDecision } } : {}) });
       if (result.data.status !== expected || result.etag !== `"${result.data.version}"`)
         throw new Error("Phản hồi chưa xác định được kết quả. Hãy tải lại hồ sơ.");
       setNeedsReload(true);
       if (action === "supplement") { setReason(""); setReasonError(""); }
+      if (action === "approve" || action === "reject") {
+        setDecision(null); setDecisionText(""); setDecisionError("");
+      }
       setSuccess(action === "receive" ? "Đã tiếp nhận hồ sơ." :
-        action === "review" ? "Đã bắt đầu xét duyệt hồ sơ." : "Đã yêu cầu bổ sung hồ sơ.");
+        action === "review" ? "Đã bắt đầu xét duyệt hồ sơ." :
+          action === "supplement" ? "Đã yêu cầu bổ sung hồ sơ." :
+            action === "approve" ? "Đã phê duyệt hồ sơ." : "Đã từ chối hồ sơ.");
       setReload(value => value + 1);
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) update(null);
-      const invalidReason = action === "supplement" && cause instanceof ApiError && cause.status === 400;
-      setNeedsReload(!invalidReason);
+      const invalidInput = (action === "supplement" || action === "approve" || action === "reject") &&
+        cause instanceof ApiError && cause.status === 400;
+      setNeedsReload(!invalidInput);
       const message = cause instanceof ApiError ? cause.message :
         "Chưa xác định được kết quả thao tác do mất kết nối.";
-      setActionError(message + (invalidReason ? "" :
+      setActionError(message + (invalidInput ? "" :
         " Tải lại hồ sơ trước khi thao tác tiếp."));
     } finally { busyRef.current = false; setBusy(false); }
   }
@@ -164,7 +182,7 @@ export default function ApplicationDetailPage() {
       {actionError && <p role="alert" className="oa-error">{actionError}</p>}
       {nextAction &&
         <div className="oa-actions">
-          {nextAction === "supplement" && <div className="oa-reason">
+          {nextAction === "supplement" && !decision && <div className="oa-reason">
             <label htmlFor="supplement-reason">Lý do yêu cầu bổ sung</label>
             <textarea id="supplement-reason" value={reason} maxLength={2000} rows={4}
               disabled={busy || loading || needsReload || !etag}
@@ -174,10 +192,33 @@ export default function ApplicationDetailPage() {
             {reasonError && <span id="supplement-reason-error" role="alert">{reasonError}</span>}
           </div>}
           <button type="button" disabled={busy || loading || needsReload || !etag}
-            onClick={() => void transition(nextAction)}>{busy ? "Đang xử lý…" :
+            className={nextAction === "supplement" ? "oa-secondary" : undefined}
+            onClick={() => { if (decision) { setDecision(null); setDecisionError(""); setActionError(""); }
+              else void transition(nextAction); }}>{busy && !decision ? "Đang xử lý…" :
               nextAction === "receive" ? "Tiếp nhận" :
                 nextAction === "review" ? app?.status === "RESUBMITTED" ? "Xét duyệt lại" : "Bắt đầu xét duyệt" :
                   "Yêu cầu bổ sung"}</button>
+          {nextAction === "supplement" && <>
+            <button type="button" disabled={busy || loading || needsReload || !etag}
+              onClick={() => { setDecision("approve"); setDecisionText(""); setDecisionError(""); setActionError(""); }}>Phê duyệt</button>
+            <button type="button" className="oa-danger" disabled={busy || loading || needsReload || !etag}
+              onClick={() => { setDecision("reject"); setDecisionText(""); setDecisionError(""); setActionError(""); }}>Từ chối</button>
+            {decision && <div className="oa-reason">
+              <label htmlFor="decision-text">{decision === "approve" ? "Nội dung phê duyệt" : "Lý do từ chối"}</label>
+              <textarea id="decision-text" value={decisionText} rows={4} disabled={busy || loading || needsReload || !etag}
+                aria-invalid={!!decisionError} aria-describedby={decisionError ? "decision-error" : undefined}
+                onChange={event => { setDecisionText(event.target.value); setDecisionError(""); setActionError(""); }} />
+              {decisionError && <span id="decision-error" role="alert">{decisionError}</span>}
+              <div className="oa-decision-buttons">
+                <button type="button" className={decision === "reject" ? "oa-danger" : undefined}
+                  disabled={busy || loading || needsReload || !etag}
+                  onClick={() => void transition(decision)}>{busy ? "Đang xử lý…" :
+                    decision === "approve" ? "Xác nhận phê duyệt" : "Xác nhận từ chối"}</button>
+                <button type="button" className="oa-secondary" disabled={busy}
+                  onClick={() => { setDecision(null); setDecisionError(""); }}>Hủy</button>
+              </div>
+            </div>}
+          </>}
           {(needsReload || !etag) && <span>Cần tải lại dữ liệu và ETag trước khi thao tác.</span>}
           {needsReload && <button type="button" className="oa-secondary" disabled={busy}
             onClick={() => { setActionError(""); setReload(value => value + 1); }}>Tải lại hồ sơ</button>}
