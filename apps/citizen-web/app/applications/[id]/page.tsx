@@ -6,7 +6,7 @@ import Link from "next/link";
 import Script from "next/script";
 import { preinit } from "react-dom";
 import { useSession } from "../../../../../libs/portal/session";
-import { AttachedFile, DocumentRule, Draft, HistoryEntry, SubmitResult, UploadedFile, request, errorText } from "../api";
+import { ApplicationResult, AttachedFile, DocumentRule, Draft, HistoryEntry, SubmitResult, UploadedFile, request, errorText } from "../api";
 import Documents from "./Documents";
 import "../style.css";
 
@@ -46,6 +46,10 @@ export default function DraftPage() {
   const [documents, setDocuments] = useState<DocumentRule[] | null>();
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [historyError, setHistoryError] = useState("");
+  const [result, setResult] = useState<ApplicationResult | null>(null);
+  const [resultLoading, setResultLoading] = useState(false);
+  const [resultError, setResultError] = useState("");
+  const [resultReload, setResultReload] = useState(0);
   const [selectedFiles, setSelectedFiles] = useState<AttachedFile[]>([]);
   const [fileErrors, setFileErrors] = useState<Record<string, string>>({});
   const [uploadingId, setUploadingId] = useState<string | null>(null);
@@ -103,6 +107,27 @@ export default function DraftPage() {
   }, [token, url, update, markDirty]);
 
   useEffect(() => { if (token) void load(); }, [token, load]);
+
+  useEffect(() => {
+    if (!token || (draft?.status !== "APPROVED" && draft?.status !== "REJECTED")) {
+      setResult(null); setResultError(""); setResultLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setResult(null); setResultError(""); setResultLoading(true);
+    request<ApplicationResult>(url + "/result", token, { signal: controller.signal })
+      .then(response => { if (!controller.signal.aborted) setResult(response.body); })
+      .catch(error => {
+        if (controller.signal.aborted) return;
+        const status = (error as HttpError).status;
+        if (status === 401) update(null);
+        setResultError(status === 403 ? "Bạn không có quyền xem kết quả xử lý." :
+          status === 404 ? "Không tìm thấy kết quả xử lý của hồ sơ này." :
+            status === 401 ? "Phiên đăng nhập đã hết hạn." : "Không tải được kết quả xử lý. Vui lòng thử lại.");
+      })
+      .finally(() => { if (!controller.signal.aborted) setResultLoading(false); });
+    return () => controller.abort();
+  }, [draft, token, url, update, resultReload]);
 
   useEffect(() => {
     if (!ready || !draft || !host.current) return;
@@ -332,7 +357,7 @@ export default function DraftPage() {
   return <div className="draft-editor">
     <Script src="/formio.js" onReady={() => setReady(true)} onError={() => setMessage("Không tải được Form.io.")} />
     <Link href="/applications">← Hồ sơ của tôi</Link>
-    <div className="draft-heading"><div><h1>{draft?.procedureName || "Hồ sơ"}</h1>{draft && <p>{draft.code} · Biểu mẫu phiên bản {draft.revisionNo} · {{ DRAFT: "Bản nháp", SUBMITTED: "Đã nộp", SUPPLEMENT_REQUIRED: "Cần bổ sung", RESUBMITTED: "Đã nộp lại" }[draft.status] || draft.status}</p>}</div></div>
+    <div className="draft-heading"><div><h1>{draft?.procedureName || "Hồ sơ"}</h1>{draft && <p>{draft.code} · Biểu mẫu phiên bản {draft.revisionNo} · {{ DRAFT: "Bản nháp", SUBMITTED: "Đã nộp", SUPPLEMENT_REQUIRED: "Cần bổ sung", RESUBMITTED: "Đã nộp lại", APPROVED: "Đã phê duyệt", REJECTED: "Đã từ chối" }[draft.status] || draft.status}</p>}</div></div>
     {message && <p role={messageError || stale || submitUncertain ? "alert" : "status"} className="draft-message">{message}</p>}
     {(stale || submitUncertain) && <button type="button" onClick={reload} disabled={reloading || busy}>{reloading ? "Đang tải lại…" : "Tải lại hồ sơ"}</button>}
     {draft && <><div className="draft-renderer" ref={host} />
@@ -341,14 +366,25 @@ export default function DraftPage() {
         <section className="draft-supplement" key={entry.appVersion} aria-label="Yêu cầu bổ sung">
           <h2>Lý do yêu cầu bổ sung</h2><p>{entry.reason}</p>
         </section>)}
-      <Documents documents={documents} files={selectedFiles} submitted={draft.status === "SUBMITTED" || draft.status === "RESUBMITTED"} editable={(draft.status === "DRAFT" || draft.status === "SUPPLEMENT_REQUIRED") && !stale && !submitUncertain && !reloading}
+      <Documents documents={documents} files={selectedFiles} submitted={["SUBMITTED", "RESUBMITTED", "APPROVED", "REJECTED"].includes(draft.status)} editable={(draft.status === "DRAFT" || draft.status === "SUPPLEMENT_REQUIRED") && !stale && !submitUncertain && !reloading}
         busy={busy || reloading || uploadingId !== null || downloadingId !== null} uploadingId={uploadingId} errors={fileErrors}
         onUpload={uploadFile} onRemove={removeFile} onDownload={downloadFile} />
+      {(draft.status === "APPROVED" || draft.status === "REJECTED") && <section className="draft-result" aria-label="Kết quả xử lý">
+        <h2>Kết quả xử lý hồ sơ</h2>
+        {resultLoading && <p role="status">Đang tải kết quả xử lý…</p>}
+        {resultError && <p role="alert">{resultError} <button type="button" onClick={() => setResultReload(value => value + 1)}>Thử lại</button></p>}
+        {result && <><p className="draft-result-decision">{result.decision === "APPROVED" ? "Đã phê duyệt" : "Đã từ chối"}</p>
+          <div className="draft-result-message"><b>{result.decision === "APPROVED" ? "Nội dung phê duyệt" : "Lý do từ chối"}</b><p>{result.message}</p></div>
+          <dl><div><dt>Ngày xử lý</dt><dd>{new Date(result.decidedAt).toLocaleString("vi-VN")}</dd></div>
+            <div><dt>Mã kết quả</dt><dd>{result.id}</dd></div>
+            <div><dt>Tham chiếu bản nộp</dt><dd>{result.submissionId}</dd></div>
+            <div><dt>Mã cán bộ xử lý</dt><dd>{result.decidedBy}</dd></div></dl></>}
+      </section>}
       {(draft.status === "DRAFT" || draft.status === "SUPPLEMENT_REQUIRED") && <div className="draft-toolbar"><button type="button" onClick={save} disabled={!mounted || !etag || busy || uploadingId !== null || downloadingId !== null || stale || submitUncertain || reloading}>{busy && !submitting ? "Đang lưu…" : "Lưu bản nháp"}</button>
         {draft.allowedActions?.includes(draft.status === "SUPPLEMENT_REQUIRED" ? "RESUBMIT" : "SUBMIT") && <button type="button" className="draft-submit" onClick={submit} disabled={!mounted || !etag || busy || uploadingId !== null || downloadingId !== null || stale || submitUncertain || reloading}>{submitting ? "Đang nộp…" : draft.status === "SUPPLEMENT_REQUIRED" ? "Nộp lại hồ sơ" : "Nộp hồ sơ"}</button>}
         <span>{dirty ? "Có thay đổi chưa lưu" : "Đã đồng bộ"}</span></div>}
       {(draft.status === "SUBMITTED" || draft.status === "RESUBMITTED") && <p role="status" className="draft-submitted">{draft.status === "RESUBMITTED" ? "Đã nộp lại" : "Đã nộp"} hồ sơ · Lần nộp {draft.latestRound}. Thông tin và giấy tờ bên trên được hiển thị ở chế độ chỉ đọc.</p>}
-      {!(["DRAFT", "SUPPLEMENT_REQUIRED", "SUBMITTED", "RESUBMITTED"].includes(draft.status)) && <p role="status">Hồ sơ hiện không ở trạng thái cho phép chỉnh sửa.</p>}
+      {!(["DRAFT", "SUPPLEMENT_REQUIRED", "SUBMITTED", "RESUBMITTED"].includes(draft.status)) && <p role="status">Hồ sơ đã kết thúc xử lý. Thông tin và giấy tờ được hiển thị ở chế độ chỉ đọc.</p>}
     </>}
   </div>;
 }
