@@ -25,6 +25,7 @@
 .oa-metadata div{min-width:0}.oa-metadata span,.oa-metadata b{display:block}.oa-metadata span{color:#68798a;font-size:13px}.oa-metadata b{overflow-wrap:anywhere;font-size:15px;font-weight:600}
 .oa-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 16px}.oa-actions span{color:#68798a}.officer-applications .oa-success{padding:10px 12px;background:#edf7f0;border:1px solid #c5dfcd;border-radius:5px;color:#28563a}
 .oa-reason{flex-basis:100%;max-width:680px;display:grid;gap:6px}.oa-reason label{font-weight:600}.oa-reason textarea{width:100%;min-height:96px;padding:9px 11px;border:1px solid #afc0cf;border-radius:5px;font:inherit;font-weight:400;resize:vertical}.oa-reason textarea:focus{outline:2px solid #376b9b;outline-offset:1px}.oa-reason span{font-size:12px}.oa-reason [role="alert"]{color:#9a2c2c}
+.officer-applications .oa-danger{border:1px solid #d9aaaa;background:#fff7f7;color:#9a2c2c}.oa-decision-buttons{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
 .oa-section{padding:20px;margin-top:16px;background:#fff;border:1px solid #d9e2eb;border-radius:7px}
 .oa-readonly{max-width:900px;min-width:0;margin:14px 0 0;padding:0;border:0}.oa-renderer{overflow-x:auto}.oa-renderer table{min-width:320px}
 .oa-renderer input,.oa-renderer select,.oa-renderer textarea{font-weight:400}.oa-renderer .form-group{margin-bottom:12px}
