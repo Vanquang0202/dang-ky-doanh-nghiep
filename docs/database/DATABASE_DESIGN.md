@@ -4,7 +4,7 @@ Mỗi hồ sơ có một dòng trong `applications`. Người dân có thể lư
 
 Ví dụ P04 có hai lần nộp. Lần thứ hai người dân thay quyết định đổi tên và giữ nguyên một file khác. Hai lần nộp có hai bộ `attachments`. File giữ nguyên cùng trỏ đến một dòng `stored_files`, còn quyết định mới có object key riêng.
 
-Bảng thứ 14 được đề xuất là `draft_attachments`. Khi người dân bỏ file khỏi nháp, Backend chỉ gỡ liên kết ở bảng này. Liên kết trong lần nộp trước vẫn còn. Vì mỗi hồ sơ chỉ có một nháp hiện hành, `draft_data` nằm ngay trên `applications`.
+`draft_attachments` giữ liên kết file của bản nháp hiện hành. Khi người dân bỏ file khỏi nháp, Backend chỉ gỡ liên kết ở bảng này; liên kết trong lần nộp trước vẫn còn. Vì mỗi hồ sơ chỉ có một nháp hiện hành, `draft_data` nằm ngay trên `applications`.
 
 ```mermaid
 erDiagram
@@ -48,7 +48,7 @@ Mặc định id UUID PK trừ khi ghi PK riêng, cột NOT NULL trừ dấu ?, 
 
 ### Thủ tục và phiên bản biểu mẫu
 
-`procedures` xác định thủ tục. Mỗi lần thay mẫu, team tạo một phiên bản trong `form_schemas`. Danh mục `document_types` dùng chung, còn `procedure_documents` lưu tên hiển thị, điều kiện và căn cứ của giấy tờ theo phiên bản. P04 và P05 cùng dùng Mẫu 12 nhưng mỗi thủ tục có cấu hình riêng để phân biệt quyết định đổi tên với quyết định đổi trụ sở.
+`procedures` xác định thủ tục. Mỗi lần thay mẫu, team tạo một phiên bản trong `form_schemas`. Danh mục `document_types` dùng chung (DEMO_A/B ở V5, mã giấy tờ dùng chung ở V7), còn `procedure_documents` lưu tên hiển thị, chế độ bắt buộc, điều kiện, số file, dung lượng, định dạng và căn cứ theo từng phiên bản. V7 không gán quy tắc bắt buộc vào danh mục. P04 và P05 cùng dùng Mẫu 12 nhưng mỗi thủ tục có cấu hình riêng để phân biệt quyết định đổi tên với quyết định đổi trụ sở.
 
 |Bảng|Cột ngoài id|Ràng buộc|
 |---|---|---|
@@ -73,7 +73,7 @@ Từ `applications.schema_id` có thể tra ngược ra thủ tục. Mỗi lần
 
 ## Đồng bộ tên doanh nghiệp và giới hạn file
 
-Đề xuất dùng key kỹ thuật enterpriseName ở cấp gốc của data. Khi cấu hình mẫu, BA xác nhận field tương ứng trước khi publish. P01–03 lấy tên đăng ký, P04 lấy tên đề nghị, P05 lấy tên hiện tại. Đây là mapping nội bộ, chưa chốt trường pháp lý. Backend trim khoảng trắng hai đầu, chuỗi rỗng thành NULL, không lấy tên từ tham số tìm kiếm. Lưu nháp DRAFT và nộp hồ sơ đều cập nhật applications.enterprise_name trong cùng Transaction với dữ liệu nguồn. Khi bổ sung, giữ tên của lần nộp gần nhất tới lúc RESUBMIT để cán bộ không thấy thay đổi chưa nộp. Tìm theo tiền tố không phân biệt hoa thường bằng index lower(enterprise_name) text_pattern_ops sau khi giới hạn quyền.
+Backend lấy `applications.enterprise_name` từ key gốc `enterpriseName` hoặc `tenDoanhNghiep` nếu key đó có trong schema. P01 hiện dùng `tenDoanhNghiep`; P02/P03 lấy tên đăng ký, P04 lấy tên đề nghị, P05 lấy tên hiện tại qua `enterpriseName`. Đây là mapping nội bộ của cấu hình demo, chưa chốt trường pháp lý. Backend trim khoảng trắng hai đầu, chuỗi rỗng thành NULL, không lấy tên từ tham số tìm kiếm. Lưu nháp DRAFT và nộp hồ sơ đều cập nhật `enterprise_name` trong cùng Transaction với dữ liệu nguồn. Khi bổ sung, giữ tên của lần nộp gần nhất tới lúc RESUBMIT để cán bộ không thấy thay đổi chưa nộp. Tìm theo tiền tố không phân biệt hoa thường bằng index lower(enterprise_name) text_pattern_ops sau khi giới hạn quyền.
 
 Mỗi loại giấy tờ có 0 ≤ min_files ≤ max_files, max_files và max_file_size (byte mỗi file) phải dương. REQUIRED và CONDITIONAL cần tối thiểu một file khi áp dụng, OPTIONAL có min_files = 0. allowed_formats là danh sách MIME không rỗng. Backend kiểm tra nội dung thực và số file khi gắn, kiểm tra mức tối thiểu khi nộp. Giá trị từng mẫu cần được duyệt.
 

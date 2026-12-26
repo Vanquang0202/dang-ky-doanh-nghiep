@@ -1,5 +1,11 @@
 # Kế hoạch kiểm thử và tiêu chí nghiệm thu
 
+## Kết quả Task 8.1 trên local ngày 26/12/2026
+
+Luồng API thực tế đã tạo hồ sơ test mới cho P01–P05, lưu nháp, upload PDF lên SeaweedFS, nộp, tiếp nhận và xử lý. P01/P02/P04 được phê duyệt; P03 được yêu cầu bổ sung, nộp lại vòng 2 rồi phê duyệt; P05 bị từ chối. Kiểm tra lỗi thiếu trường và thiếu giấy tờ trả 422, If-Match cũ trả 412, tài khoản khác xem hồ sơ hoặc kết quả trả 404. P03 còn đủ hai snapshot và giấy tờ theo từng lần nộp. Một hồ sơ nháp P04 cũ vẫn dùng schema đã ghim ở phiên bản 2 sau khi phiên bản mới được phát hành.
+
+Playwright Chrome đã kiểm tra người dân đăng nhập và mở Renderer của cả 5 thủ tục, người dân thấy kết quả ở chế độ chỉ đọc, cán bộ thấy trạng thái và số lần nộp trong tab Hồ sơ của tôi. Các bước nhập, lưu, upload và chuyển trạng thái trong lượt này được chạy qua API; chưa tự động thao tác đầy đủ năm luồng đó trên giao diện. Kết quả và ID hồ sơ test nằm trong `.local/task-8.1-results.json`, không đưa dữ liệu local vào Git.
+
 T01 dùng để review thiết kế. Kết quả khởi tạo của T02 nằm trong [evidence ngày 17/12](evidence/2026-12-17/README.md). Các ca tích hợp dùng PostgreSQL thật qua Compose hoặc Testcontainers, SeaweedFS local và hai phiên trình duyệt độc lập khi cần kiểm tra phân quyền.
 
 Chuẩn bị hai tài khoản người dân A, B và hai cán bộ X, Y. Chỉ X có thêm quyền quản lý mẫu. Mỗi ca bắt đầu từ bộ dữ liệu giả ban đầu trong DB test riêng. Ví dụ, để kiểm tra quyền tải file, A nộp P04 rồi B dùng chính fileId của A để gọi API.

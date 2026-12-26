@@ -1,0 +1,106 @@
+{
+  "procedureCode": "P05",
+  "purpose": "demo-local",
+  "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P05, phần đổi trụ sở Mẫu 12 TT121/2026",
+  "schemaJson": {
+    "display": "form",
+    "components": [
+      {
+        "key": "enterpriseCode",
+        "type": "textfield",
+        "input": true,
+        "label": "Mã số doanh nghiệp",
+        "validate": {
+          "required": true,
+          "maxLength": 30,
+          "minLength": 1
+        }
+      },
+      {
+        "key": "enterpriseName",
+        "type": "textfield",
+        "input": true,
+        "label": "Tên doanh nghiệp hiện tại",
+        "validate": {
+          "required": true,
+          "maxLength": 200,
+          "minLength": 1
+        }
+      },
+      {
+        "key": "currentHeadquartersAddress",
+        "type": "textfield",
+        "input": true,
+        "label": "Địa chỉ trụ sở hiện tại",
+        "validate": {
+          "required": true,
+          "maxLength": 300,
+          "minLength": 1
+        }
+      },
+      {
+        "key": "newHeadquartersAddress",
+        "type": "textfield",
+        "input": true,
+        "label": "Địa chỉ trụ sở đề nghị thay đổi",
+        "validate": {
+          "required": true,
+          "maxLength": 300,
+          "minLength": 1
+        }
+      },
+      {
+        "key": "legalRepresentativeName",
+        "type": "textfield",
+        "input": true,
+        "label": "Họ tên người đại diện theo pháp luật",
+        "validate": {
+          "required": true,
+          "maxLength": 200,
+          "minLength": 1
+        }
+      }
+    ]
+  },
+  "documents": [
+    {
+      "typeCode": "APPLICATION_FORM",
+      "label": "Thông báo thay đổi địa chỉ trụ sở, mẫu 12",
+      "mode": "REQUIRED",
+      "conditionJson": null,
+      "minFiles": 1,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P05, phần đổi trụ sở Mẫu 12 TT121/2026"
+    },
+    {
+      "typeCode": "FILING_AUTHORIZATION",
+      "label": "Văn bản ủy quyền nộp hồ sơ nếu áp dụng",
+      "mode": "OPTIONAL",
+      "conditionJson": null,
+      "minFiles": 0,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P05, phần đổi trụ sở Mẫu 12 TT121/2026"
+    },
+    {
+      "typeCode": "OWNER_DECISION",
+      "label": "Nghị quyết hoặc quyết định của chủ sở hữu về việc đổi trụ sở",
+      "mode": "REQUIRED",
+      "conditionJson": null,
+      "minFiles": 1,
+      "maxFiles": 3,
+      "maxFileSize": 10485760,
+      "allowedFormats": [
+        "application/pdf"
+      ],
+      "sourceRef": "Cấu hình demo local phục vụ kiểm thử, chưa đối chiếu từng ô phụ lục chính thức; P05, phần đổi trụ sở Mẫu 12 TT121/2026"
+    }
+  ]
+}
