@@ -277,6 +277,30 @@ class SubmitIT extends BackendITSupport {
     }
 
     @Test
+    void concurrentReviewWithSameVersionWritesOneTransition() {
+        Fixture f = fixture();
+        Prepared prepared = prepare(f, "Công ty xét duyệt đồng thời");
+        Reply submitted = c(f, "POST", prepared.path() + "/submit", f.owner, null, prepared.etag, 200);
+        Reply received = o(f, "POST", prepared.path() + "/receive", f.manager, null, submitted.etag(), 200);
+
+        var first = CompletableFuture.supplyAsync(() -> request(officer(), "POST", prepared.path() + "/review",
+                f.manager, null, received.etag()));
+        var second = CompletableFuture.supplyAsync(() -> request(officer(), "POST", prepared.path() + "/review",
+                f.manager, null, received.etag()));
+        List<Integer> statuses = new ArrayList<>(List.of(first.join().status(), second.join().status()));
+        statuses.sort(Integer::compareTo);
+        assertEquals(List.of(200, 412), statuses);
+        assertEquals("UNDER_REVIEW", scalar("SELECT status::text FROM applications WHERE id='" + prepared.id + "'"));
+        assertEquals(Integer.toString(received.get("version").asInt() + 1),
+                scalar("SELECT version FROM applications WHERE id='" + prepared.id + "'"));
+        assertEquals("1", scalar("SELECT count(*) FROM application_status_history WHERE app_id='" + prepared.id +
+                "' AND action='REVIEW' AND submission_id='" + submitted.get("submissionId").asText() + "'"));
+        assertEquals("1", scalar("SELECT count(*) FROM application_submissions WHERE app_id='" + prepared.id + "'"));
+        assertEquals("1", scalar("SELECT count(*) FROM attachments WHERE app_id='" + prepared.id + "'"));
+        assertEquals("0", scalar("SELECT count(*) FROM application_results WHERE app_id='" + prepared.id + "'"));
+    }
+
+    @Test
     void concurrentSubmitAndHistoryFailuresRollBackAllTables() {
         Fixture f = fixture(); Prepared concurrent = prepare(f, "Công ty cạnh tranh");
         var first = CompletableFuture.supplyAsync(() -> request(citizen(), "POST", concurrent.path() + "/submit",
@@ -288,6 +312,9 @@ class SubmitIT extends BackendITSupport {
         assertEquals("1", scalar("SELECT count(*) FROM application_submissions WHERE app_id='" + concurrent.id + "'"));
         assertEquals("1", scalar("SELECT count(*) FROM application_status_history WHERE app_id='" + concurrent.id +
                 "' AND action='SUBMIT'"));
+        assertEquals("1", scalar("SELECT count(*) FROM attachments WHERE app_id='" + concurrent.id + "'"));
+        assertEquals("SUBMITTED:" + (Integer.parseInt(concurrent.etag.replace("\"", "")) + 1),
+                scalar("SELECT status::text||':'||version FROM applications WHERE id='" + concurrent.id + "'"));
 
         Prepared rollback = prepare(f, "Công ty rollback");
         String version = scalar("SELECT version FROM applications WHERE id='" + rollback.id + "'");
