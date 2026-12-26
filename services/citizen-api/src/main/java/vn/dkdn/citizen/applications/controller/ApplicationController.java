@@ -21,6 +21,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import vn.dkdn.citizen.applications.dto.ApplicationDto.*;
 import vn.dkdn.citizen.applications.repository.ApplicationRepository.HistoryEntry;
+import vn.dkdn.citizen.applications.repository.ApplicationRepository;
 import vn.dkdn.citizen.applications.service.ApplicationService;
 import vn.dkdn.citizen.applications.service.UploadService;
 import vn.dkdn.citizen.applications.service.UploadService.Uploaded;
@@ -67,6 +68,12 @@ public class ApplicationController {
     public List<HistoryEntry> history(
             @AuthenticationPrincipal(expression = "id") UUID owner, @PathVariable UUID id) {
         return service.history(owner, id);
+    }
+
+    @GetMapping("/{id}/result")
+    public ApplicationRepository.Result result(
+            @AuthenticationPrincipal(expression = "id") UUID owner, @PathVariable UUID id) {
+        return service.result(owner, id);
     }
 
     @PutMapping("/{id}/draft")

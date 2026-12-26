@@ -102,6 +102,12 @@ public class ApplicationService {
         return repo.history(owner, id);
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ApplicationRepository.Result result(UUID owner, UUID id) {
+        repo.find(owner, id).orElseThrow(this::missing);
+        return repo.result(owner, id).orElseThrow(this::missing);
+    }
+
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Detail save(UUID owner, UUID id, String match, String body) {
         Detail current = repo.lock(owner, id).orElseThrow(this::missing);

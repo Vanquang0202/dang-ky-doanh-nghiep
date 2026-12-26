@@ -27,6 +27,19 @@ public class ApplicationRepository {
                              Instant deletedAt, String mediaType, long sizeBytes) {}
     public record HistoryEntry(UUID submissionId, String action, String fromStatus, String toStatus,
                                String reason, Instant occurredAt, long appVersion) {}
+    public record Result(UUID id, UUID submissionId, String decision, String message,
+                         UUID decidedBy, Instant decidedAt) {}
+
+    public Optional<Result> result(UUID owner, UUID appId) {
+        return db.sql("""
+                SELECT r.id,r.submission_id,r.decision::text AS decision,r.message,r.decided_by,r.decided_at
+                FROM application_results r JOIN applications a ON a.id=r.app_id
+                WHERE a.id=? AND a.owner_id=?
+                """).params(appId, owner).query((rs, row) -> new Result(
+                rs.getObject("id", UUID.class), rs.getObject("submission_id", UUID.class),
+                rs.getString("decision"), rs.getString("message"),
+                rs.getObject("decided_by", UUID.class), rs.getTimestamp("decided_at").toInstant())).optional();
+    }
 
     private static final String SELECT = """
             SELECT a.id,a.code,a.schema_id,a.enterprise_name,a.status::text AS status,
