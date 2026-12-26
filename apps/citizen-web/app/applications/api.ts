@@ -22,6 +22,8 @@ export type Page = { items: Summary[]; nextCursor: string | null };
 export type SubmitResult = { status: "SUBMITTED" | "RESUBMITTED"; version: number; round: number; submissionId: string };
 export type HistoryEntry = { submissionId: string | null; action: string; fromStatus: string | null;
   toStatus: string; reason: string | null; occurredAt: string; appVersion: number };
+export type ApplicationResult = { id: string; submissionId: string; decision: "APPROVED" | "REJECTED";
+  message: string; decidedBy: string; decidedAt: string };
 export type ApiError = { code?: string; message?: string; errors?: Array<{ path: string; message: string }> };
 
 export async function request<T>(url: string, token: string, options: RequestInit = {}): Promise<{ body: T; etag: string | null }> {

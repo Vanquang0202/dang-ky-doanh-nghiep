@@ -9,8 +9,9 @@ function handle(req: NextRequest) {
   const content=new RegExp(`^/api/v1/applications/${uuid}/files/${uuid}/content$`).test(path);
   const submit=new RegExp(`^/api/v1/applications/${uuid}/submit$`).test(path);
   const history=new RegExp(`^/api/v1/applications/${uuid}/history$`).test(path);
+  const result=new RegExp(`^/api/v1/applications/${uuid}/result$`).test(path);
   const resubmit=new RegExp(`^/api/v1/applications/${uuid}/resubmit$`).test(path);
-  const allowed=req.method==="GET" ? /^\/api\/v1\/(?:procedures(?:\/[\w-]+)?|applications)$/.test(path) || detail || content || history :
+  const allowed=req.method==="GET" ? /^\/api\/v1\/(?:procedures(?:\/[\w-]+)?|applications)$/.test(path) || detail || content || history || result :
       req.method==="POST" ? /^\/api\/v1\/(?:procedures\/[\w-]+\/validate|applications)$/.test(path) || upload || submit || resubmit :
       req.method==="PUT" && draft;
   return forward(req,allowed);
