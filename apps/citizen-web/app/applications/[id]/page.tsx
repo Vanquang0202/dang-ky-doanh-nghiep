@@ -366,7 +366,7 @@ export default function DraftPage() {
         <section className="draft-supplement" key={entry.appVersion} aria-label="Yêu cầu bổ sung">
           <h2>Lý do yêu cầu bổ sung</h2><p>{entry.reason}</p>
         </section>)}
-      <Documents documents={documents} files={selectedFiles} submitted={["SUBMITTED", "RESUBMITTED", "APPROVED", "REJECTED"].includes(draft.status)} editable={(draft.status === "DRAFT" || draft.status === "SUPPLEMENT_REQUIRED") && !stale && !submitUncertain && !reloading}
+      <Documents documents={documents} files={selectedFiles} submitted={["SUBMITTED", "RECEIVED", "UNDER_REVIEW", "RESUBMITTED", "APPROVED", "REJECTED"].includes(draft.status)} editable={(draft.status === "DRAFT" || draft.status === "SUPPLEMENT_REQUIRED") && !stale && !submitUncertain && !reloading}
         busy={busy || reloading || uploadingId !== null || downloadingId !== null} uploadingId={uploadingId} errors={fileErrors}
         onUpload={uploadFile} onRemove={removeFile} onDownload={downloadFile} />
       {(draft.status === "APPROVED" || draft.status === "REJECTED") && <section className="draft-result" aria-label="Kết quả xử lý">

@@ -16,7 +16,9 @@ type Props = {
 const formatName: Record<string, string> = {
   "application/pdf": "PDF", "image/jpeg": "JPG", "image/png": "PNG",
 };
-const fileSize = (bytes: number) => `${(bytes / 1048576).toLocaleString("vi-VN", { maximumFractionDigits: 2 })} MB`;
+const fileSize = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < 1048576
+  ? `${(bytes / 1024).toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} KB`
+  : `${(bytes / 1048576).toLocaleString("vi-VN", { maximumFractionDigits: 2 })} MB`;
 const fileTypes = (document: DocumentRule) => document.allowedFormats.map(type => formatName[type] || type).join(", ");
 
 export default function Documents({ documents, files, editable, submitted, busy, uploadingId, errors,
@@ -39,7 +41,7 @@ export default function Documents({ documents, files, editable, submitted, busy,
           {" "}{selected.length}/{document.maxFiles} file đã chọn
           {document.minFiles > 0 && ` · Cần ít nhất ${document.minFiles} file khi nộp hồ sơ`}</p>
         {document.mode === "CONDITIONAL" && <p className="draft-document-note">Yêu cầu giấy tờ này tùy theo thông tin trong biểu mẫu.</p>}
-        {document.mode !== "OPTIONAL" && <p className="draft-document-note">Có thể lưu nháp khi chưa đủ giấy tờ; hệ thống sẽ kiểm tra khi nộp hồ sơ.</p>}
+        {editable && document.mode !== "OPTIONAL" && <p className="draft-document-note">Có thể lưu nháp khi chưa đủ giấy tờ; hệ thống sẽ kiểm tra khi nộp hồ sơ.</p>}
         {selected.length > 0 && <ul className="draft-file-list">{selected.map(file => <li key={file.fileId}>
           <span className="draft-file-name">{file.originalName}<small>{fileSize(file.sizeBytes)} · Sẵn sàng</small></span>
           <div className="draft-file-actions"><button type="button" disabled={busy} onClick={() => onDownload(file)}>Tải xuống</button>

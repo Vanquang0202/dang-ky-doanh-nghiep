@@ -88,6 +88,9 @@ try {
     assert.equal(await page.getByRole("button", { name: "Lưu bản nháp" }).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Nộp lại hồ sơ" }).count(), 0);
     assert.equal(await page.getByLabel("Thêm file Giấy tờ thử nghiệm").count(), 0);
+    await page.getByText("8 B · Sẵn sàng").waitFor();
+    assert.equal(await page.getByText("File tải lên chỉ được gắn vào hồ sơ khi bạn nhấn Lưu bản nháp.").count(), 0);
+    assert.equal(await page.getByText("Có thể lưu nháp khi chưa đủ giấy tờ; hệ thống sẽ kiểm tra khi nộp hồ sơ.").count(), 0);
     const resultCallsBeforeDownload = state.resultCalls;
     assert.ok(resultCallsBeforeDownload >= 1, "Trang đã tải kết quả từ API");
     const download = page.waitForEvent("download");
@@ -125,6 +128,13 @@ try {
   assert.equal(await pending.page.getByRole("region", { name: "Kết quả xử lý" }).count(), 0);
   assert.equal(pending.state.resultCalls, 0, "Hồ sơ chưa kết thúc không gọi API kết quả");
   await pending.page.close();
+  for (const status of ["RECEIVED", "UNDER_REVIEW"]) {
+    const readonly = await open(status);
+    await readonly.page.getByText("Giấy tờ của lần nộp hiện tại. Bạn có thể tải file về để xem.").waitFor();
+    assert.equal(await readonly.page.getByText("Có thể lưu nháp khi chưa đủ giấy tờ; hệ thống sẽ kiểm tra khi nộp hồ sơ.").count(), 0);
+    await readonly.page.getByText("8 B · Sẵn sàng").waitFor();
+    await readonly.page.close();
+  }
   console.log("Citizen result UI: approved/rejected, read-only, loading, 401/403/404/network, retry PASS");
 } finally {
   await browser.close();
