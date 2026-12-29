@@ -22,6 +22,7 @@ export default function ProcedureForm(){
   const token=session?.token;
   const [form,setForm]=useState<Detail>();
   const [message,setMessage]=useState("");
+  const [formioError,setFormioError]=useState("");
   const [result,setResult]=useState("");
   const [required,setRequired]=useState<string[]>([]);
   const [ready,setReady]=useState(false);
@@ -50,12 +51,17 @@ export default function ProcedureForm(){
     let active=true;
     const schema=structuredClone(form.schemaJson);
     for(const f of schema.components)if(f.type==="datagrid") f.initEmpty=!f.validate?.minLength;
-    const io=(window as unknown as {Formio:Runtime}).Formio;
-    io.createForm(el,schema,{noEval:true,language:"vi",i18n:{vi:{"Add Another":"Thêm dòng","Add Another Row":"Thêm dòng","required":"Cần nhập {{field}}."}}}).then(instance=>{
-      if(!active){instance.destroy();return}
-      renderer.current=instance;setMounted(true);
-      instance.on("change",()=>{if(active && checkedData.current !== JSON.stringify(instance.submission.data)){setResult("");setRequired([])}});
-    }).catch(()=>{if(active)setMessage("Không thể hiển thị biểu mẫu.")});
+    setFormioError("");
+    const renderFailure=(message:string)=>{if(active){setMounted(false);setFormioError(message)}};
+    const io=(window as unknown as {Formio?:Runtime}).Formio;
+    if(typeof io?.createForm!=="function") renderFailure("Không thể khởi tạo Form.io. Vui lòng tải lại trang.");
+    else try {
+      io.createForm(el,schema,{noEval:true,language:"vi",i18n:{vi:{"Add Another":"Thêm dòng","Add Another Row":"Thêm dòng","required":"Cần nhập {{field}}."}}}).then(instance=>{
+        if(!active){instance.destroy();return}
+        renderer.current=instance;setMounted(true);
+        instance.on("change",()=>{if(active && checkedData.current !== JSON.stringify(instance.submission.data)){setResult("");setRequired([])}});
+      }).catch(()=>renderFailure("Không thể hiển thị biểu mẫu. Vui lòng tải lại trang."));
+    } catch { renderFailure("Không thể khởi tạo Form.io. Vui lòng tải lại trang."); }
     return ()=>{active=false;checkedData.current=null;renderer.current?.destroy();renderer.current=null;setMounted(false);el.remove()};
   },[form,ready]);
   async function validate(){
@@ -109,9 +115,10 @@ export default function ProcedureForm(){
   }
   preinit("/formio.css",{as:"style"});
   return <div className="citizen-form">
-    <Script src="/formio.js" onReady={()=>setReady(true)} onError={()=>setMessage("Không tải được Form.io.")}/>
+    <Script src="/formio.js" onReady={()=>setReady(true)} onError={()=>setFormioError("Không tải được Form.io. Vui lòng tải lại trang.")}/>
     <Link href="/#procedures">← Danh sách thủ tục</Link>
     <h1>{form?.procedure.name || "Biểu mẫu thủ tục"}</h1><p role="status">{message}</p>
+    {formioError && <p role="alert">{formioError}</p>}
     {form && !form.schemaId && <p>Thủ tục chưa có biểu mẫu đang áp dụng.</p>}
     {form?.schemaId && <><p>Phiên bản {form.revisionNo}</p><div className="renderer" ref={mount}/>
     <h2>Giấy tờ cần chuẩn bị</h2>{!form.documents.length && <p>Phiên bản này chưa cấu hình giấy tờ.</p>}

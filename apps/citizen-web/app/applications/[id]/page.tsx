@@ -134,23 +134,41 @@ export default function DraftPage() {
     const element = document.createElement("div");
     host.current.replaceChildren(element);
     let active = true;
+    let instance: Renderer | null = null;
+    let destroyed = false;
+    const destroyInstance = () => {
+      if (!instance || destroyed) return;
+      destroyed = true;
+      if (renderer.current === instance) renderer.current = null;
+      instance.destroy();
+    };
+    const renderFailure = (message: string) => {
+      if (active) { setMessage(message); setMessageError(true); setMounted(false); setReloading(false); }
+    };
     const schema = structuredClone(draft.schemaJson);
     for (const component of schema.components) if (component.type === "datagrid") component.initEmpty = !component.validate?.minLength;
-    const runtime = (window as unknown as { Formio: Formio }).Formio;
-    runtime.createForm(element, schema, { noEval: true, readOnly: draft.status !== "DRAFT" && draft.status !== "SUPPLEMENT_REQUIRED", language: "vi", i18n: { vi: { "Add Another": "Thêm dòng", "Add Another Row": "Thêm dòng", required: "Cần nhập {{field}}." } } })
-      .then(async instance => {
-        if (!active) { instance.destroy(); return; }
-        await instance.setSubmission({ data: draft.data || {} });
-        if (!active) { instance.destroy(); return; }
-        renderer.current = instance;
-        saved.current = JSON.stringify(instance.submission.data);
-        markDirty(hasUnsaved()); setMounted(true);
-        if (host.current) host.current.inert = false;
-        setReloading(false);
-        instance.on("change", () => { if (active) markDirty(hasUnsaved()); });
-      })
-      .catch(() => { if (active) { setMessage("Không thể hiển thị biểu mẫu của hồ sơ."); setReloading(false); } });
-    return () => { active = false; renderer.current?.destroy(); renderer.current = null; setMounted(false); element.remove(); };
+    const runtime = (window as unknown as { Formio?: Formio }).Formio;
+    if (typeof runtime?.createForm !== "function") renderFailure("Không thể khởi tạo Form.io. Vui lòng tải lại trang.");
+    else try {
+      runtime.createForm(element, schema, { noEval: true, readOnly: draft.status !== "DRAFT" && draft.status !== "SUPPLEMENT_REQUIRED", language: "vi", i18n: { vi: { "Add Another": "Thêm dòng", "Add Another Row": "Thêm dòng", required: "Cần nhập {{field}}." } } })
+        .then(async created => {
+          instance = created;
+          if (!active) { destroyInstance(); return; }
+          await created.setSubmission({ data: draft.data || {} });
+          if (!active) { destroyInstance(); return; }
+          renderer.current = created;
+          saved.current = JSON.stringify(created.submission.data);
+          markDirty(hasUnsaved()); setMounted(true);
+          if (host.current) host.current.inert = false;
+          setReloading(false);
+          created.on("change", () => { if (active) markDirty(hasUnsaved()); });
+        })
+        .catch(() => {
+          destroyInstance();
+          renderFailure("Không thể hiển thị biểu mẫu của hồ sơ. Vui lòng tải lại trang.");
+        });
+    } catch { renderFailure("Không thể khởi tạo Form.io. Vui lòng tải lại trang."); }
+    return () => { active = false; destroyInstance(); setMounted(false); element.remove(); };
   }, [draft, ready, markDirty, hasUnsaved]);
 
   useEffect(() => {
@@ -355,7 +373,9 @@ export default function DraftPage() {
 
   preinit("/formio.css", { as: "style" });
   return <div className="draft-editor">
-    <Script src="/formio.js" onReady={() => setReady(true)} onError={() => setMessage("Không tải được Form.io.")} />
+    <Script src="/formio.js" onReady={() => setReady(true)} onError={() => {
+      setMessage("Không tải được Form.io. Vui lòng tải lại trang."); setMessageError(true);
+    }} />
     <Link href="/applications">← Hồ sơ của tôi</Link>
     <div className="draft-heading"><div><h1>{draft?.procedureName || "Hồ sơ"}</h1>{draft && <p>{draft.code} · Biểu mẫu phiên bản {draft.revisionNo} · {{ DRAFT: "Bản nháp", SUBMITTED: "Đã nộp", SUPPLEMENT_REQUIRED: "Cần bổ sung", RESUBMITTED: "Đã nộp lại", APPROVED: "Đã phê duyệt", REJECTED: "Đã từ chối" }[draft.status] || draft.status}</p>}</div></div>
     {message && <p role={messageError || stale || submitUncertain ? "alert" : "status"} className="draft-message">{message}</p>}
