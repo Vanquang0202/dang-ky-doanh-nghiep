@@ -6,10 +6,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicBoolean;
-import jakarta.servlet.AsyncEvent;
-import jakarta.servlet.AsyncListener;
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -18,6 +19,9 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.context.request.NativeWebRequest;
+import org.springframework.web.context.request.async.CallableProcessingInterceptor;
+import org.springframework.web.context.request.async.WebAsyncUtils;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import vn.dkdn.citizen.applications.dto.ApplicationDto.*;
 import vn.dkdn.citizen.applications.repository.ApplicationRepository.HistoryEntry;
@@ -32,6 +36,7 @@ import vn.dkdn.citizen.applications.service.FileService.Metadata;
 @RequestMapping("/api/v1/applications")
 @PreAuthorize("hasRole('CITIZEN')")
 public class ApplicationController {
+    private static final Logger log = LoggerFactory.getLogger(ApplicationController.class);
     private final ApplicationService service;
     private final UploadService uploads;
     private final FileService files;
@@ -137,28 +142,44 @@ public class ApplicationController {
         var closed = new AtomicBoolean();
         Runnable close = () -> {
             if (closed.compareAndSet(false, true)) {
-                try { opened.stream().close(); } catch (IOException ignored) { /* Kết nối đã kết thúc. */ }
+                try { opened.stream().close(); }
+                catch (IOException error) {
+                    log.warn("Không đóng được S3 stream khi tải file {}: {}", fileId,
+                            error.getClass().getSimpleName());
+                }
             }
         };
-        StreamingResponseBody body = output -> {
-            try {
-                request.getAsyncContext().addListener(new AsyncListener() {
-                    @Override public void onComplete(AsyncEvent event) { close.run(); }
-                    @Override public void onTimeout(AsyncEvent event) { close.run(); }
-                    @Override public void onError(AsyncEvent event) { close.run(); }
-                    @Override public void onStartAsync(AsyncEvent event) {
-                        event.getAsyncContext().addListener(this);
+        try {
+            WebAsyncUtils.getAsyncManager(request).registerCallableInterceptor(fileId,
+                new CallableProcessingInterceptor() {
+                    @Override public <T> Object handleTimeout(NativeWebRequest webRequest, Callable<T> task) {
+                        close.run();
+                        return RESULT_NONE;
+                    }
+                    @Override public <T> Object handleError(NativeWebRequest webRequest, Callable<T> task,
+                                                            Throwable error) {
+                        close.run();
+                        return RESULT_NONE;
+                    }
+                    @Override public <T> void afterCompletion(NativeWebRequest webRequest, Callable<T> task) {
+                        close.run();
                     }
                 });
-                opened.stream().transferTo(output);
-            } finally { close.run(); }
-        };
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
-                        .filename(opened.metadata().originalName(), StandardCharsets.UTF_8).build().toString())
-                .contentType(MediaType.parseMediaType(opened.metadata().mediaType()))
-                .contentLength(opened.metadata().sizeBytes()).body(body);
+            StreamingResponseBody body = output -> {
+                try {
+                    opened.stream().transferTo(output);
+                } finally { close.run(); }
+            };
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                            .filename(opened.metadata().originalName(), StandardCharsets.UTF_8).build().toString())
+                    .contentType(MediaType.parseMediaType(opened.metadata().mediaType()))
+                    .contentLength(opened.metadata().sizeBytes()).body(body);
+        } catch (RuntimeException error) {
+            close.run();
+            throw error;
+        }
     }
 
     private ResponseEntity<Detail> response(Detail detail) {
