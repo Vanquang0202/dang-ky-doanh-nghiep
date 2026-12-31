@@ -27,6 +27,7 @@ import vn.dkdn.citizen.applications.repository.ApplicationRepository.DraftLink;
 import vn.dkdn.citizen.applications.repository.ApplicationRepository.DocumentRule;
 import vn.dkdn.citizen.applications.repository.ApplicationRepository.HistoryEntry;
 import vn.dkdn.citizen.applications.repository.ApplicationRepository.SubmissionRule;
+import vn.dkdn.domain.forms.DynamicRules;
 import vn.dkdn.citizen.forms.InputValidator;
 import vn.dkdn.domain.ApplicationStatus;
 import java.time.format.DateTimeParseException;
@@ -192,6 +193,11 @@ public class ApplicationService {
         Map<UUID, Integer> counts = new HashMap<>();
         for (DraftLink link : links) counts.merge(link.documentId(), 1, Integer::sum);
         for (SubmissionRule rule : repo.submissionRules(current.schemaId())) {
+            if ("CONDITIONAL".equals(rule.mode()) && current.schemaJson().path("ruleVersion").asInt(0) == 1) {
+                var issue = DynamicRules.missingConditionIssue(rule.condition(), data);
+                if (issue != null) throw new ApplicationException(422, "VALIDATION_FAILED",
+                        "Thiếu thông tin quyết định giấy tờ cần nộp.", List.of(issue));
+            }
             boolean required = "REQUIRED".equals(rule.mode()) || "CONDITIONAL".equals(rule.mode())
                     && InputValidator.matches(rule.condition(), data);
             if (required && counts.getOrDefault(rule.id(), 0) < rule.minFiles())
