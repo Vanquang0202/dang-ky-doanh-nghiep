@@ -6,6 +6,18 @@ Luồng API thực tế đã tạo hồ sơ test mới cho P01–P05, lưu nháp
 
 Playwright Chrome đã kiểm tra người dân đăng nhập và mở Renderer của cả 5 thủ tục, người dân thấy kết quả ở chế độ chỉ đọc, cán bộ thấy trạng thái và số lần nộp trong tab Hồ sơ của tôi. Các bước nhập, lưu, upload và chuyển trạng thái trong lượt này được chạy qua API; chưa tự động thao tác đầy đủ năm luồng đó trên giao diện. Kết quả và ID hồ sơ test nằm trong `.local/task-8.1-results.json`, không đưa dữ liệu local vào Git.
 
+Rà soát nghiệp vụ 31/12/2026 **chỉ cập nhật tài liệu, chưa chạy test mới**. Kết quả kỹ thuật trên cấu hình `demo-local` không phải bằng chứng đã đúng Mẫu 2/3/4/12 hoặc thẩm quyền địa bàn. Các ca nghiệm thu bổ sung dưới đây cần BA chốt mapping và nguồn dữ liệu trước khi triển khai.
+
+|Nhóm nghiệm thu nghiệp vụ|Ca normal và error cần kiểm tra|Điều kiện đạt|
+|---|---|---|
+|P01–P03|Từng mẫu đề nghị, điều lệ, danh sách thành viên/cổ đông, chủ sở hữu hưởng lợi và nhánh cá nhân/tổ chức/nước ngoài; thiếu giấy tờ thực sự bắt buộc và trường hợp được miễn bản sao cá nhân.|Field và giấy tờ khớp phụ lục đã ký theo từng trường hợp; file demo không được nghiệm thu là mẫu chính thức.|
+|P04–P05|Đổi tên hoặc địa chỉ đúng phần Mẫu 12; quyết định chủ sở hữu đúng nội dung; P05 chuyển tỉnh, đổi cơ quan thuế và thay đổi địa giới hành chính đơn thuần.|Chọn đúng cơ quan tiếp nhận và điều kiện thuế; không yêu cầu giấy tờ suy diễn, không nhận định tên hợp lệ khi chưa đối chiếu cơ sở dữ liệu quốc gia.|
+|Địa bàn và đơn vị|Hai cán bộ cùng role OFFICER ở hai tỉnh/đơn vị; hồ sơ ở tỉnh trụ sở hiện tại và tỉnh trụ sở mới; thử list, detail, receive, download và quyết định bằng ID trực tiếp.|Chỉ đơn vị/cán bộ được phân quyền nhìn và xử lý; FE ẩn đúng nhưng BE vẫn chặn request trực tiếp. Hiện chưa thể chạy đạt vì schema chưa có phạm vi.|
+|Thời hạn|Nộp trong giờ, ngoài giờ, ngày nghỉ, yêu cầu bổ sung, nộp lại, sát hạn 60 ngày và quá hạn.|Mốc, ngày đến hạn và cảnh báo theo quy tắc BA duyệt; không dùng `updated_at` để tính; không tự hủy khi chưa duyệt trạng thái/quy trình. Hiện chưa triển khai.|
+|Workflow|Lưu nháp thiếu, nộp lần đầu, hai cán bộ cùng nhận, xét duyệt, bổ sung có lý do, nộp lại, approve/reject, xem kết quả và file theo round.|Đúng quyền, ETag, snapshot, history, transaction; không tạo vòng/result trùng. Đã có test kỹ thuật, cần chạy lại sau khi thêm địa bàn và biểu mẫu chính thức.|
+|Lịch sử bản nộp|Nộp hai vòng với một file thay đổi và một file giữ nguyên; cán bộ/người dân xem từng vòng, thử ID round và file của hồ sơ khác.|API/FE trả đúng snapshot từng vòng, chặn truy cập ngoài quyền, bản cũ không đổi. DB đã lưu, màn hình/API đọc từng vòng chưa có.|
+|Trả kết quả|Nội dung quyết định và người ký, văn bản kết quả, giấy tiếp nhận/hẹn trả, thời điểm trả, người nhận.|Chỉ nghiệm thu sau khi xác định mẫu và kênh pháp lý. Status APPROVED local không đồng nghĩa Giấy chứng nhận đã được cấp.|
+
 T01 dùng để review thiết kế. Kết quả khởi tạo của T02 nằm trong [evidence ngày 17/12](evidence/2026-12-17/README.md). Các ca tích hợp dùng PostgreSQL thật qua Compose hoặc Testcontainers, SeaweedFS local và hai phiên trình duyệt độc lập khi cần kiểm tra phân quyền.
 
 Chuẩn bị hai tài khoản người dân A, B và hai cán bộ X, Y. Chỉ X có thêm quyền quản lý mẫu. Mỗi ca bắt đầu từ bộ dữ liệu giả ban đầu trong DB test riêng. Ví dụ, để kiểm tra quyền tải file, A nộp P04 rồi B dùng chính fileId của A để gọi API.
@@ -39,8 +51,8 @@ Playwright kiểm tra chuyển hướng khi chưa đăng nhập, đăng nhập, 
 |Thủ tục|Dữ liệu và nhánh thử|Điểm phân biệt|
 |---|---|---|
 |P01|Chủ cá nhân và tổ chức, duyệt|Mẫu 2, kiểm nhánh đại diện, không ép bản sao cá nhân vô điều kiện.|
-|P02|Nhiều thành viên, bổ sung rồi duyệt|Mẫu 3 và danh sách 6, giữ được từng dòng sau nộp lại.|
-|P03|Cổ đông sáng lập có và không có yếu tố nước ngoài, từ chối có lý do|Mẫu 4, phân biệt danh sách 7/8, kiểm điều kiện mẫu 10.|
+|P02|Có 02 và 50 thành viên hợp lệ; thử 01, 51 và dòng trùng; bổ sung rồi duyệt|Đối chiếu khoản 1 Điều 46: số thành viên hợp lệ 02–50, không chỉ số dòng DataGrid. Mẫu 3 và danh sách 6 giữ đúng từng dòng sau nộp lại. Đây là ca nghiệm thu dự kiến, chưa chạy trên mẫu nghiệp vụ chính thức.|
+|P03|Thành lập mới với 03 cổ đông sáng lập và tỷ lệ đăng ký mua đạt 20%; thử 0–2 cổ đông hoặc tỷ lệ dưới 20%; có/không có nhà đầu tư nước ngoài|Đối chiếu khoản 1–2 Điều 120; Mẫu 4/7 bắt buộc cho P03, Mẫu 8 theo nhà đầu tư nước ngoài và Mẫu 10 theo điều kiện. Ngoại lệ chuyển đổi/tổ chức lại không áp dụng cho P03. Đây là ca nghiệm thu dự kiến, chưa chạy trên mẫu nghiệp vụ chính thức.|
 |P04|Đổi tên, duyệt|Đúng phần tên mẫu 12 và quyết định hoặc nghị quyết đúng nội dung.|
 |P05|Đổi trụ sở, bổ sung rồi từ chối|Đúng phần địa chỉ mẫu 12, kiểm tra nhánh thuế thủ công, không yêu cầu chứng từ suy diễn.|
 

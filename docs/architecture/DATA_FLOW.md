@@ -17,13 +17,13 @@ stateDiagram-v2
   REJECTED --> [*]
 ```
 
-State machine trong Java chỉ cho phép các chuyển trạng thái trên sơ đồ. Mỗi lần chuyển thành công, Backend ghi một dòng lịch sử. Lưu nháp chỉ tăng version. Client gọi API theo hành động và không được tự gán status.
+State machine trong Java chỉ cho phép các chuyển trạng thái trên sơ đồ. Mỗi lần chuyển thành công, Backend ghi một dòng lịch sử. Lưu nháp chỉ tăng version. Client gọi API theo hành động và không được tự gán status. Đây là workflow **đang triển khai trong bản local**, chưa bao gồm phân công cán bộ theo đơn vị, hạn xử lý, hủy hồ sơ hết hạn bổ sung hoặc trả kết quả có giá trị pháp lý.
 
 |Hành động|Điều kiện và hiệu ứng trong một giao dịch|
 |---|---|
 |CREATE|Người dân chọn mẫu đang PUBLISHED của thủ tục active. Khóa procedure cùng quy ước với publish, kiểm lại phiên bản. Sinh mã, nháp rỗng, history version 0.|
 |SUBMIT / RESUBMIT|Đúng chủ, đúng trạng thái, kiểm đầy đủ theo schema ghim. Đóng băng dữ liệu và liên kết, dọn phần nháp. Nộp lại giữ cán bộ cũ.|
-|RECEIVE|Cán bộ nhận hồ sơ SUBMITTED chưa phân công. Gán chính actor và đổi trạng thái nguyên tử.|
+|RECEIVE|Cán bộ nhận hồ sơ SUBMITTED chưa phân công. Gán chính actor và đổi trạng thái nguyên tử. Hiện chưa kiểm tỉnh/đơn vị của cán bộ.|
 |REVIEW|Chỉ cán bộ đã nhận, từ RECEIVED hoặc RESUBMITTED, đọc vòng mới nhất.|
 |SUPPLEMENT|Cùng cán bộ, lý do không trắng. Sao chép JSON và liên kết vòng cuối về nháp. Không nhân bản object.|
 |APPROVE / REJECT|Cùng cán bộ, có thông báo kết quả, từ chối phải có lý do. Ghi kết quả gắn vòng cuối và kết thúc.|
@@ -51,7 +51,9 @@ Ví dụ, hai cán bộ cùng mở hồ sơ ở version 7. Khi người thứ nh
 
 Backend tính max(round_no)+1 sau khi khóa app. Nếu insert history hoặc result lỗi, rollback toàn bộ hành động. Khi mất phản hồi sau commit, GET lại trước khi thử tiếp. Chưa hỗ trợ chuyển giao khi cán bộ nghỉ, cần PM chốt.
 
-Hai Backend cùng khóa theo thứ tự procedure → schema theo id → application → stored_files theo id, chỉ lấy các khóa cần thiết. Luồng sửa nháp và xét duyệt bắt đầu từ application vì mẫu đã phát hành bất biến. Đọc lại version, quyền, trạng thái sau khi khóa. Mỗi hành động dùng một Transaction READ COMMITTED gồm cả history và result nếu có. Không giữ khóa khi gọi S3. Worker chỉ khóa file khi claim, phải commit trước khi cần khóa hồ sơ. Chuyển giao cán bộ và job cleanup tự động để sau MVP.
+Quy định đối chiếu ngày 31/12/2026: [Điều 40–41 Nghị định 168/2025](https://xaydungchinhsach.chinhphu.vn/toan-van-nghi-dinh-168-2025-nd-cp-ve-dang-ky-doanh-nghiep-119250702175708554.htm) xác định P04 theo trụ sở hiện tại, P05 theo trụ sở mới; hướng dẫn Cổng nêu thời hạn xử lý và hạn bổ sung. Flow trên chưa có bước xác định cơ quan nhận theo địa bàn, xác lập mốc SLA, tính ngày làm việc, cảnh báo/hủy khi quá hạn 60 ngày. Không được suy ra các mốc này từ `updated_at`. Xem [đặc tả chức năng](../business/FUNCTIONAL_SPECIFICATION.md) trước khi bổ sung trạng thái hoặc job.
+
+Hai Backend cùng khóa theo thứ tự procedure → schema theo id → application → stored_files theo id, chỉ lấy các khóa cần thiết. Luồng sửa nháp và xét duyệt bắt đầu từ application vì mẫu đã phát hành bất biến. Đọc lại version, quyền, trạng thái sau khi khóa. Mỗi hành động dùng một Transaction READ COMMITTED gồm cả history và result nếu có. Không giữ khóa khi gọi S3. Worker chỉ khóa file khi claim, phải commit trước khi cần khóa hồ sơ. Job đối soát PENDING và dọn object của **upload lỗi** đã có; chính sách xóa vật lý file nghiệp vụ và chuyển giao cán bộ chưa chốt.
 
 ## Upload và khôi phục
 

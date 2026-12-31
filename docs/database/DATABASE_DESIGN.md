@@ -6,6 +6,8 @@ Ví dụ P04 có hai lần nộp. Lần thứ hai người dân thay quyết đ�
 
 `draft_attachments` giữ liên kết file của bản nháp hiện hành. Khi người dân bỏ file khỏi nháp, Backend chỉ gỡ liên kết ở bảng này; liên kết trong lần nộp trước vẫn còn. Vì mỗi hồ sơ chỉ có một nháp hiện hành, `draft_data` nằm ngay trên `applications`.
 
+Rà soát nghiệp vụ 31/12/2026: ERD dưới đây là schema **đang có**, chưa đáp ứng đủ thẩm quyền địa bàn và thời hạn giải quyết. Khoảng trống nghiệp vụ được mô tả ở [đặc tả chức năng](../business/FUNCTIONAL_SPECIFICATION.md).
+
 ```mermaid
 erDiagram
   users ||--o{ user_roles : has
@@ -40,6 +42,8 @@ Mặc định id UUID PK trừ khi ghi PK riêng, cột NOT NULL trừ dấu ?, 
 
 `users` lưu tài khoản, `roles` lưu các quyền và `user_roles` gán quyền cho từng tài khoản. Ví dụ, cán bộ cấu hình mẫu cần cả OFFICER và FORM_MANAGER.
 
+Ba bảng này chưa lưu tỉnh, cơ quan hoặc đơn vị công tác của cán bộ. `applications` cũng chưa có tỉnh trụ sở/cơ quan tiếp nhận được chuẩn hóa để kiểm quyền. Truy vấn hàng chờ hiện lọc theo trạng thái, còn hồ sơ đã giao lọc theo `officer_id`; mọi cán bộ có role OFFICER có thể thấy và tự nhận hồ sơ SUBMITTED chưa giao. BA/PM cần chốt nguồn địa bàn cho P01–P05, quan hệ cán bộ–đơn vị và quyền khi doanh nghiệp chuyển trụ sở sang tỉnh khác trước khi thiết kế migration.
+
 |Bảng|Cột ngoài id|Ràng buộc|
 |---|---|---|
 |users|login, password_hash, full_name, email?, phone?, active boolean, created_at, updated_at|U(lower(login)) bằng unique index, updated_at >= created_at|
@@ -72,6 +76,8 @@ Từ `applications.schema_id` có thể tra ngược ra thủ tục. Mỗi lần
 |application_results|app_id → applications, submission_id, decision, message, decided_by → users, decided_at|U(app_id), U(submission_id), C APPROVED/REJECTED, message không trắng|
 
 ## Đồng bộ tên doanh nghiệp và giới hạn file
+
+Schema chưa lưu `received_at` pháp lý, mốc bắt đầu/đến hạn xử lý, lịch làm việc hoặc hạn bổ sung. `created_at`, `updated_at`, `submitted_at` và `application_status_history.occurred_at` ghi dấu thao tác; không đủ để tính SLA theo ngày làm việc và trường hợp nhận hồ sơ ngoài giờ. Chưa có trạng thái hoặc dữ liệu hủy hồ sơ vì quá hạn bổ sung. Không thêm cột/trạng thái cho đến khi chốt quy tắc ở [BUSINESS_REQUIREMENTS.md](../business/BUSINESS_REQUIREMENTS.md#đối-chiếu-nghiệp-vụ-ngày-31122026).
 
 Backend lấy `applications.enterprise_name` từ key gốc `enterpriseName` hoặc `tenDoanhNghiep` nếu key đó có trong schema. P01 hiện dùng `tenDoanhNghiep`; P02/P03 lấy tên đăng ký, P04 lấy tên đề nghị, P05 lấy tên hiện tại qua `enterpriseName`. Đây là mapping nội bộ của cấu hình demo, chưa chốt trường pháp lý. Backend trim khoảng trắng hai đầu, chuỗi rỗng thành NULL, không lấy tên từ tham số tìm kiếm. Lưu nháp DRAFT và nộp hồ sơ đều cập nhật `enterprise_name` trong cùng Transaction với dữ liệu nguồn. Khi bổ sung, giữ tên của lần nộp gần nhất tới lúc RESUBMIT để cán bộ không thấy thay đổi chưa nộp. Tìm theo tiền tố không phân biệt hoa thường bằng index lower(enterprise_name) text_pattern_ops sau khi giới hạn quyền.
 
