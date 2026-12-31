@@ -5,6 +5,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
 
@@ -12,6 +14,41 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class FormsIT extends BackendITSupport {
     private static final String LIST = "/procedures/P02/schemas";
+
+    @Test
+    void dynamicRulesSaveClonePublishAndRejectBadConfiguration() throws Exception {
+        String manager = login(officer(), "canbo01");
+        JsonNode schema = JSON.readTree(Files.readString(Path.of("..", "..", "tests", "fixtures", "dynamic-rules.json"))).path("schema");
+        Reply created = checked(officer(), "POST", LIST, manager, Map.of(), null, 201);
+        String path = "/schemas/" + created.get("id").asText();
+        var invalid = schema.deepCopy();
+        ((com.fasterxml.jackson.databind.node.ObjectNode) invalid).put("ruleVersion", 2);
+        checked(officer(), "PUT", path, manager,
+                Map.of("schemaJson", invalid, "documents", List.of(), "sourceRef", "TEST"), created.etag(), 422);
+        var badCondition = schema.deepCopy();
+        ((com.fasterxml.jackson.databind.node.ObjectNode) badCondition.path("validationRules").get(0).path("when"))
+                .put("key", "missing");
+        checked(officer(), "PUT", path, manager,
+                Map.of("schemaJson", badCondition, "documents", List.of(), "sourceRef", "TEST"), created.etag(), 422);
+        var badMissingPolicy = schema.deepCopy();
+        ((com.fasterxml.jackson.databind.node.ObjectNode) badMissingPolicy.path("validationRules").get(0).path("when"))
+                .put("onMissing", "IGNORE");
+        checked(officer(), "PUT", path, manager,
+                Map.of("schemaJson", badMissingPolicy, "documents", List.of(), "sourceRef", "TEST"), created.etag(), 422);
+        Reply saved = checked(officer(), "PUT", path, manager,
+                Map.of("schemaJson", schema, "documents", List.of(), "sourceRef", "TEST"), created.etag(), 200);
+        assertEquals(schema, checked(officer(), "GET", path, manager, null, null, 200).get("schemaJson"));
+        Reply clone = checked(officer(), "POST", LIST, manager,
+                Map.of("cloneFromId", created.get("id").asText()), null, 201);
+        assertEquals(schema, clone.get("schemaJson"));
+        Reply published = checked(officer(), "POST", "/schemas/" + clone.get("id").asText() + "/publish",
+                manager, java.util.Collections.singletonMap("expectedPublishedId", null), clone.etag(), 200);
+        assertEquals("PUBLISHED", published.get("state").asText());
+        assertEquals(schema, published.get("schemaJson"));
+        checked(officer(), "PUT", "/schemas/" + clone.get("id").asText(), manager,
+                Map.of("schemaJson", schema, "documents", List.of(), "sourceRef", "TEST"), published.etag(), 409);
+        assertEquals(schema, saved.get("schemaJson"));
+    }
 
     @Test
     void migratedDocumentTypesRemainAvailableToOfficerApi() {

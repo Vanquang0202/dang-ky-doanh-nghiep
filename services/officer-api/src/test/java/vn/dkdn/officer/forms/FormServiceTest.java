@@ -12,15 +12,42 @@ import vn.dkdn.officer.forms.validation.DraftValidator;
 
 import java.util.List;
 import java.util.UUID;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import org.mockito.ArgumentCaptor;
 
 class FormServiceTest {
     private final FormRepository repo = mock(FormRepository.class);
     private final DraftValidator validator = new DraftValidator();
     private final FormService service = new FormService(repo, validator);
     private final ObjectMapper json = new ObjectMapper();
+
+    @Test void validatesDynamicRulesFromSharedFixture() throws Exception {
+        var fixture = json.readTree(Files.readString(Path.of("..", "..", "tests", "fixtures", "dynamic-rules.json")));
+        assertDoesNotThrow(() -> validator.validate(new Draft(fixture.path("schema"), List.of(), "TEST"), List.of()));
+        var invalid = fixture.path("schema").deepCopy();
+        ((com.fasterxml.jackson.databind.node.ObjectNode) invalid.path("validationRules").get(0)).put("field", "unknown");
+        assertThrows(FormException.class, () -> validator.validate(new Draft(invalid, List.of(), "TEST"), List.of()));
+    }
+
+    @Test void cloneKeepsDynamicRules() throws Exception {
+        var fixture = json.readTree(Files.readString(Path.of("..", "..", "tests", "fixtures", "dynamic-rules.json")));
+        UUID procedure = UUID.randomUUID(), original = UUID.randomUUID(), copy = UUID.randomUUID(), user = UUID.randomUUID();
+        var source = new Detail(original, procedure, 1, "PUBLISHED", 2, fixture.path("schema"), List.of(), "TEST");
+        when(repo.procedure("P01", true)).thenReturn(procedure);
+        when(repo.find(original, true)).thenReturn(source);
+        when(repo.insert(eq(procedure), eq(user), any(Draft.class))).thenReturn(copy);
+        when(repo.find(copy, false)).thenReturn(new Detail(copy, procedure, 2, "DRAFT", 0,
+                fixture.path("schema"), List.of(), "TEST"));
+        service.create("P01", user, "{\"cloneFromId\":\"" + original + "\"}");
+        var captured = ArgumentCaptor.forClass(Draft.class);
+        verify(repo).insert(eq(procedure), eq(user), captured.capture());
+        assertEquals(fixture.path("schema").path("validationRules"),
+                captured.getValue().schemaJson().path("validationRules"));
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"PUBLISHED", "RETIRED"})
