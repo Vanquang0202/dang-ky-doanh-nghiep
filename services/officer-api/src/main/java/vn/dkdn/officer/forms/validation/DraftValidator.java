@@ -2,6 +2,7 @@ package vn.dkdn.officer.forms.validation;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;
+import vn.dkdn.domain.forms.DynamicRules;
 import vn.dkdn.officer.forms.dto.Forms.*;
 
 import java.util.*;
@@ -30,12 +31,14 @@ public class DraftValidator {
         if (draft == null || !text(draft.sourceRef()) || draft.documents() == null)
             throw invalid("Cần ghi nguồn biểu mẫu và danh sách giấy tờ.");
         JsonNode schema = draft.schemaJson();
-        only(schema, "display", "components");
+        only(schema, "display", "components", "ruleVersion", "validationRules");
         if (schema.has("display") && !"form".equals(schema.path("display").asText()))
             throw invalid("Chỉ hỗ trợ biểu mẫu một trang.");
         Set<String> keys = new HashSet<>();
         Map<String, String> fields = new HashMap<>();
         components(schema.path("components"), false, keys, fields);
+        try { DynamicRules.validateSchema(schema); }
+        catch (IllegalArgumentException ex) { throw invalid(ex.getMessage()); }
         Set<UUID> available = new HashSet<>();
         catalog.forEach(type -> available.add(type.id()));
         for (Document doc : draft.documents()) {
@@ -122,27 +125,12 @@ public class DraftValidator {
         if (formats == null || formats.isEmpty() || new HashSet<>(formats).size() != formats.size()
                 || formats.stream().anyMatch(s -> s == null || !s.matches("[a-z0-9]+/[a-z0-9.+-]+")))
             throw invalid("Định dạng phải là các MIME khác nhau, ví dụ application/pdf.");
-        if (d.mode().equals("CONDITIONAL")) condition(d.conditionJson(), fields, 0);
+        if (d.mode().equals("CONDITIONAL")) {
+            try { DynamicRules.validateCondition(d.conditionJson(), fields); }
+            catch (IllegalArgumentException ex) { throw invalid(ex.getMessage()); }
+        }
         else if (d.conditionJson() != null && !d.conditionJson().isNull())
             throw invalid("Chỉ cấu hình điều kiện cho chế độ có điều kiện.");
-    }
-
-    private void condition(JsonNode node, Map<String, String> fields, int depth) {
-        if (node == null || depth > 4) throw invalid("Thiếu điều kiện hoặc nhóm quá sâu.");
-        String op = node.path("op").asText("");
-        if (op.equals("AND") || op.equals("OR")) {
-            only(node, "op", "rules");
-            JsonNode rules = node.path("rules");
-            if (!rules.isArray() || rules.isEmpty()) throw invalid("Nhóm điều kiện rỗng.");
-            rules.forEach(child -> condition(child, fields, depth + 1));
-            return;
-        }
-        only(node, "op", "key", "value");
-        String type = fields.get(node.path("key").textValue());
-        JsonNode value = node.path("value");
-        if (type == null || !Set.of("EQ", "NE").contains(op)
-                || (type.equals("number") ? !value.isNumber() : !text(value.textValue())))
-            throw invalid("Kiểm tra mã trường, phép so sánh và giá trị điều kiện.");
     }
 
     private void only(JsonNode node, String... names) {

@@ -1,0 +1,33 @@
+{
+  "schema": {
+    "display": "form",
+    "components": [
+      {"type":"select","key":"ownerType","label":"Loại chủ sở hữu","dataSrc":"values","data":{"values":[{"label":"Cá nhân","value":"PERSON"},{"label":"Tổ chức","value":"ORG"}]},"validate":{"required":true}},
+      {"type":"textfield","key":"organizationName","label":"Tên tổ chức","validate":{"required":false}},
+      {"type":"number","key":"capital","label":"Vốn điều lệ","validate":{"required":false}},
+      {"type":"number","key":"contribution","label":"Vốn góp","validate":{"required":false}}
+    ],
+    "ruleVersion": 1,
+    "validationRules": [
+      {"kind":"REQUIRED_WHEN","field":"organizationName","when":{"op":"EQ","key":"ownerType","value":"ORG"}},
+      {"kind":"COMPARE","left":"contribution","operator":"LTE","right":"capital"}
+    ]
+  },
+  "documentCondition": {"op":"AND","rules":[{"op":"EQ","key":"ownerType","value":"ORG"},{"op":"NE","key":"organizationName","value":"SKIP"}]},
+  "optionalCondition": {"op":"EQ","key":"ownerType","value":"ORG","onMissing":"SKIP"},
+  "cases": [
+    {"name":"valid","data":{"ownerType":"ORG","organizationName":"A","capital":10,"contribution":9},"issues":[],"documentRequired":true},
+    {"name":"conditional-required-missing","data":{"ownerType":"ORG","capital":10},"issues":["organizationName"],"documentRequired":false},
+    {"name":"conditional-required-null","data":{"ownerType":"ORG","organizationName":null},"issues":["organizationName"],"documentRequired":false},
+    {"name":"conditional-required-blank","data":{"ownerType":"ORG","organizationName":"  "},"issues":["organizationName"],"documentRequired":false},
+    {"name":"condition-not-applicable","data":{"ownerType":"PERSON","capital":10,"contribution":9},"issues":[],"documentRequired":false},
+    {"name":"compare-failed","data":{"ownerType":"PERSON","capital":10,"contribution":11},"issues":["contribution"],"documentRequired":false},
+    {"name":"compare-missing-skipped","data":{"ownerType":"PERSON","contribution":11},"issues":[],"documentRequired":false},
+    {"name":"wrong-type-deferred-to-base-validator","data":{"ownerType":"PERSON","capital":"10","contribution":11},"issues":[],"documentRequired":false},
+    {"name":"document-ne-missing-is-false","data":{"ownerType":"ORG","organizationName":""},"issues":["organizationName"],"documentRequired":false},
+    {"name":"decimal-compare","data":{"ownerType":"PERSON","capital":0.2,"contribution":0.1},"issues":[],"documentRequired":false},
+    {"name":"decimal-scale-invalid","data":{"ownerType":"PERSON","capital":1.001},"issues":["capital"],"documentRequired":false},
+    {"name":"unsafe-integer","data":{"ownerType":"PERSON","capital":9007199254740992},"issues":["capital"],"documentRequired":false},
+    {"name":"missing-decision-field","data":{"organizationName":"A"},"issues":["ownerType"],"documentRequired":false}
+  ]
+}
