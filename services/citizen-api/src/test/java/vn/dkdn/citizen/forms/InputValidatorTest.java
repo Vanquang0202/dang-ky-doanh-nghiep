@@ -1,9 +1,31 @@
 package vn.dkdn.citizen.forms;
 import com.fasterxml.jackson.databind.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 class InputValidatorTest {
     private final ObjectMapper json=new ObjectMapper();
+    @Test void dynamicRulesUseSharedFixtureAndDraftStaysIncomplete() throws Exception {
+        var fixture=json.readTree(Files.readString(Path.of("..", "..", "tests", "fixtures", "dynamic-rules.json")));
+        var schema=fixture.path("schema");
+        for (var test:fixture.path("cases")) {
+            var data=test.path("data");
+            var expected=new ArrayList<String>();
+            test.path("issues").forEach(issue->expected.add(issue.asText()));
+            var actual=new ArrayList<String>();
+            InputValidator.validate(schema,data).forEach(issue->{
+                if (issue.message().startsWith("Cần nhập trường này theo")
+                        || issue.message().startsWith("Cần nhập trường quyết định điều kiện")
+                        || issue.message().startsWith("Số so sánh phải")
+                        || issue.message().startsWith("Giá trị không thỏa quy tắc so sánh"))
+                    actual.add(issue.path());
+            });
+            assertEquals(expected,actual,test.path("name").asText());
+        }
+        assertTrue(InputValidator.validateDraft(schema,json.readTree("{\"ownerType\":\"ORG\"}")).isEmpty());
+    }
     @Test void gridAndNestedLimits() throws Exception {
         var schema=json.readTree("""
         {"components":[{"type":"datagrid","key":"rows","validate":{"minLength":1,"maxLength":1},

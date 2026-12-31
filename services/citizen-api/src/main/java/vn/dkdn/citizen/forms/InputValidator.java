@@ -1,6 +1,7 @@
 package vn.dkdn.citizen.forms;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import vn.dkdn.domain.forms.DynamicRules;
 import java.util.*;
 
 public final class InputValidator {
@@ -8,6 +9,8 @@ public final class InputValidator {
     public static List<Issue> validate(JsonNode schema, JsonNode data) {
         var issues = new ArrayList<Issue>();
         fields(schema.path("components"), data, "", issues, false);
+        DynamicRules.validateSubmission(schema, data).forEach(issue ->
+                issues.add(new Issue(issue.path(), issue.message())));
         return issues;
     }
     public static List<Issue> validateDraft(JsonNode schema, JsonNode data) {
@@ -49,15 +52,6 @@ public final class InputValidator {
                 && n<=rules.path("maxLength").asInt(Integer.MAX_VALUE);
     }
     public static boolean matches(JsonNode rule, JsonNode data) {
-        String op=rule.path("op").asText();
-        if (op.equals("AND") || op.equals("OR")) {
-            boolean and=op.equals("AND");
-            for (JsonNode child:rule.path("rules")) if (matches(child,data)!=and) return !and;
-            return and;
-        }
-        JsonNode value=data.path(rule.path("key").asText()), expected=rule.path("value");
-        if(value.isMissingNode() || value.isNull() || (value.isTextual() && value.asText().isBlank())) return false;
-        boolean equal=value.isNumber() && expected.isNumber() ? value.decimalValue().compareTo(expected.decimalValue())==0 : value.equals(expected);
-        return op.equals("EQ") ? equal : op.equals("NE") && !equal;
+        return DynamicRules.matches(rule, data);
     }
 }

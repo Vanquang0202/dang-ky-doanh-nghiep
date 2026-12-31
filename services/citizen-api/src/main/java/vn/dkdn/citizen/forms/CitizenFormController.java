@@ -1,6 +1,7 @@
 package vn.dkdn.citizen.forms;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import vn.dkdn.domain.forms.DynamicRules;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -31,6 +32,11 @@ class CitizenFormController {
         List<String> required=new ArrayList<>();
         for(var doc:form.documents()){
             String mode=doc.path("mode").asText();
+            if (mode.equals("CONDITIONAL") && form.schemaJson().path("ruleVersion").asInt(0) == 1) {
+                var issue = DynamicRules.missingConditionIssue(doc.path("conditionJson"), data);
+                if (issue != null) return ResponseEntity.unprocessableEntity().body(
+                        Map.of("code", "VALIDATION_FAILED", "errors", List.of(issue)));
+            }
             if(mode.equals("REQUIRED") || (mode.equals("CONDITIONAL") && InputValidator.matches(doc.path("conditionJson"),data)))
                 required.add(doc.path("id").asText());
         }
